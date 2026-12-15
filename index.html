@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5"/>
+<title>Senior Assassin — Game Board</title>
+<meta name="description" content="A private, local-first board for a Senior Assassin game: map pins, targets, kills, threats, gems, perks and a live round countdown."/>
+<meta name="theme-color" content="#0b0f14"/>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0f14'/%3E%3Ccircle cx='16' cy='16' r='7' fill='none' stroke='%23ff4d5a' stroke-width='2.5'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%23ff4d5a'/%3E%3C/svg%3E"/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet"/>
+<link rel="stylesheet" href="assets/vendor/leaflet.css"/>
+<link rel="stylesheet" href="assets/styles.css"/>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <div class="brand-text">
+      <h1 id="game-name">Senior Assassin</h1>
+      <p class="brand-sub">Local-first game board · saved on this device only</p>
+    </div>
+  </div>
+
+  <div class="topbar-stats">
+    <div class="chip" id="chip-round" title="Time left in the round">
+      <span class="chip-label">Round ends in</span>
+      <span class="chip-value mono" id="countdown">Set round end</span>
+    </div>
+    <div class="chip" title="Gems">
+      <span class="chip-label">Gems</span>
+      <span class="chip-value mono" id="gems-chip">0</span>
+    </div>
+    <div class="chip" title="Players still in play">
+      <span class="chip-label">In play</span>
+      <span class="chip-value mono" id="alive-chip">0</span>
+    </div>
+  </div>
+
+  <div class="topbar-actions">
+    <button class="btn btn-primary" id="btn-copy" type="button">Copy summary</button>
+    <button class="btn" id="btn-export" type="button">Export</button>
+    <button class="btn" id="btn-import" type="button">Import</button>
+    <input type="file" id="import-file" accept="application/json,.json" hidden/>
+  </div>
+</header>
+
+<main class="layout">
+  <aside class="sidebar" id="sidebar">
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button class="tab is-active" role="tab" data-tab="players" aria-selected="true">Players</button>
+      <button class="tab" role="tab" data-tab="kills" aria-selected="false">Kills</button>
+      <button class="tab" role="tab" data-tab="threats" aria-selected="false">Threats</button>
+      <button class="tab" role="tab" data-tab="zones" aria-selected="false">Safe zones</button>
+      <button class="tab" role="tab" data-tab="loadout" aria-selected="false">Gems &amp; perks</button>
+      <button class="tab" role="tab" data-tab="setup" aria-selected="false">Setup</button>
+    </nav>
+
+    <div class="sidebar-body">
+
+      <!-- PLAYERS -->
+      <section class="panel is-active" id="panel-players" role="tabpanel">
+        <div class="panel-head">
+          <h2>Players</h2>
+          <button class="btn btn-sm btn-primary" data-add="player" type="button">+ Pin a player</button>
+        </div>
+        <div class="filters">
+          <input type="search" id="player-search" placeholder="Search names or notes…" aria-label="Search players"/>
+          <div class="segmented" id="player-filter" role="group" aria-label="Filter players">
+            <button class="seg is-active" data-filter="all" type="button">All</button>
+            <button class="seg" data-filter="alive" type="button">In play</button>
+            <button class="seg" data-filter="out" type="button">Out</button>
+            <button class="seg" data-filter="high" type="button">High threat</button>
+          </div>
+        </div>
+        <ul class="list" id="player-list"></ul>
+      </section>
+
+      <!-- KILLS -->
+      <section class="panel" id="panel-kills" role="tabpanel" hidden>
+        <div class="panel-head"><h2>Kills log</h2></div>
+        <form class="stack" id="kill-form">
+          <div class="row-2">
+            <label>Eliminator
+              <select id="kill-by" required></select>
+            </label>
+            <label>Target
+              <select id="kill-target" required></select>
+            </label>
+          </div>
+          <div class="row-2">
+            <label>When
+              <input type="date" id="kill-date"/>
+            </label>
+            <label>Where (area)
+              <input type="text" id="kill-place" placeholder="e.g. school car park"/>
+            </label>
+          </div>
+          <label>How
+            <input type="text" id="kill-method" placeholder="e.g. water blaster at lunch"/>
+          </label>
+          <label class="check">
+            <input type="checkbox" id="kill-confirmed" checked/>
+            <span>Confirmed (ticks the target off the board)</span>
+          </label>
+          <button class="btn btn-primary" type="submit">Log kill</button>
+        </form>
+        <ul class="list list-log" id="kill-list"></ul>
+      </section>
+
+      <!-- THREATS -->
+      <section class="panel" id="panel-threats" role="tabpanel" hidden>
+        <div class="panel-head"><h2>Hunting you</h2></div>
+        <form class="stack" id="threat-form">
+          <div class="row-2">
+            <label>Who
+              <input type="text" id="threat-name" placeholder="Name or description" required/>
+            </label>
+            <label>How serious
+              <select id="threat-severity">
+                <option value="high">High</option>
+                <option value="medium" selected>Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </label>
+          </div>
+          <label>Last seen
+            <input type="text" id="threat-seen" placeholder="e.g. outside the gym, Tuesday"/>
+          </label>
+          <label>What you know
+            <textarea id="threat-notes" rows="2" placeholder="Routes, habits, anything useful"></textarea>
+          </label>
+          <button class="btn btn-primary" type="submit">Add threat</button>
+        </form>
+        <ul class="list" id="threat-list"></ul>
+      </section>
+
+      <!-- ZONES -->
+      <section class="panel" id="panel-zones" role="tabpanel" hidden>
+        <div class="panel-head">
+          <h2>Safe zones</h2>
+          <button class="btn btn-sm btn-zone" data-add="zone" type="button">+ Pin a zone</button>
+        </div>
+        <p class="hint">Places you are safe, or places to avoid. Pinned in green, with a ring.</p>
+        <ul class="list" id="zone-list"></ul>
+      </section>
+
+      <!-- LOADOUT -->
+      <section class="panel" id="panel-loadout" role="tabpanel" hidden>
+        <div class="panel-head"><h2>Gems &amp; perks</h2></div>
+        <div class="gem-box">
+          <div class="gem-total">
+            <span class="gem-icon" aria-hidden="true">◆</span>
+            <span class="mono" id="gem-balance">0</span>
+            <span class="gem-label">gems</span>
+          </div>
+          <div class="gem-controls">
+            <button class="btn btn-sm" id="gem-minus" type="button">−1</button>
+            <button class="btn btn-sm" id="gem-plus" type="button">+1</button>
+            <input type="number" id="gem-set" placeholder="set to" aria-label="Set gem balance" min="0"/>
+          </div>
+        </div>
+
+        <form class="stack" id="perk-form">
+          <div class="row-2">
+            <label>Perk
+              <input type="text" id="perk-name" placeholder="e.g. Shield" required/>
+            </label>
+            <label>Cost (gems)
+              <input type="number" id="perk-cost" min="0" placeholder="0"/>
+            </label>
+          </div>
+          <label>Status
+            <select id="perk-status">
+              <option value="active">Active</option>
+              <option value="available" selected>Not started</option>
+              <option value="used">Used up</option>
+            </select>
+          </label>
+          <button class="btn btn-primary" type="submit">Add perk</button>
+        </form>
+        <ul class="list" id="perk-list"></ul>
+      </section>
+
+      <!-- SETUP -->
+      <section class="panel" id="panel-setup" role="tabpanel" hidden>
+        <div class="panel-head"><h2>Game setup</h2></div>
+        <form class="stack" id="setup-form">
+          <label>Game name
+            <input type="text" id="setup-name" placeholder="Senior Assassin"/>
+          </label>
+          <label>Round ends (drives the countdown)
+            <input type="datetime-local" id="setup-end"/>
+          </label>
+          <div class="row-2">
+            <label>Game starts
+              <input type="date" id="setup-start"/>
+            </label>
+            <label>Game ends
+              <input type="date" id="setup-finish"/>
+            </label>
+          </div>
+          <label>Rules
+            <textarea id="setup-rules" rows="3" placeholder="Safe zones, boundaries, weapon rules…"></textarea>
+          </label>
+          <label>Scoring
+            <textarea id="setup-scoring" rows="2" placeholder="Gems per kill, bonuses…"></textarea>
+          </label>
+        </form>
+        <div class="danger">
+          <button class="btn btn-sm" id="btn-demo" type="button">Load example data</button>
+          <button class="btn btn-sm btn-danger" id="btn-reset" type="button">Clear everything</button>
+        </div>
+
+        <div class="sync-box">
+          <h3>Optional sync</h3>
+          <p class="hint">Leave this empty and the board never sends anything anywhere. Paste a URL you control (a webhook, an Apps Script endpoint, a small server) and every change is posted there as JSON.</p>
+          <label>Sync URL
+            <input type="url" id="setup-sync" placeholder="https://…  (blank = local only)" autocomplete="off" spellcheck="false"/>
+          </label>
+          <p class="hint" id="sync-status">Local only — nothing leaves this device.</p>
+        </div>
+
+        <p class="hint">Everything lives in this browser on this device. Export a JSON file to back it up or move it to another machine.</p>
+      </section>
+
+    </div>
+  </aside>
+
+  <section class="map-wrap">
+    <div id="map" aria-label="Game map"></div>
+
+    <div class="map-toolbar">
+      <button class="btn btn-sm btn-primary" data-add="player" type="button">+ Player</button>
+      <button class="btn btn-sm btn-zone" data-add="zone" type="button">+ Safe zone</button>
+      <button class="btn btn-sm" id="btn-fit" type="button" title="Fit all pins">Fit</button>
+      <button class="btn btn-sm" id="btn-layer" type="button" title="Switch base map">Dark</button>
+    </div>
+
+    <div class="map-banner" id="place-banner" hidden>
+      Click the map to place the pin · <kbd>Esc</kbd> to cancel
+    </div>
+
+    <div class="map-empty" id="map-empty">
+      <h3>Drop your first pin</h3>
+      <p>Add a player, then click the map where they were last seen. Nothing here is shared with anyone.</p>
+    </div>
+
+    <div class="legend">
+      <span><i class="dot dot-alive"></i> In play</span>
+      <span><i class="dot dot-out"></i> Eliminated</span>
+      <span><i class="dot dot-zone"></i> Safe zone</span>
+    </div>
+
+    <div class="editor" id="editor" hidden aria-live="polite">
+      <div class="editor-head">
+        <h3 id="editor-title">Player</h3>
+        <button class="icon-btn" id="editor-close" type="button" aria-label="Close">✕</button>
+      </div>
+      <form class="stack" id="editor-form">
+        <label>Name
+          <input type="text" id="ed-name" required/>
+        </label>
+        <div class="row-2" id="ed-player-fields">
+          <label>Status
+            <select id="ed-status">
+              <option value="alive">In play</option>
+              <option value="out">Eliminated</option>
+            </select>
+          </label>
+          <label>Threat
+            <select id="ed-threat">
+              <option value="high">High</option>
+              <option value="medium" selected>Medium</option>
+              <option value="low">Low</option>
+            </select>
+          </label>
+        </div>
+        <label id="ed-location-wrap">Location
+          <input type="text" id="ed-location" placeholder="Free text: area, landmark, anything"/>
+        </label>
+        <label id="ed-times-wrap">Usual times out
+          <input type="text" id="ed-times" placeholder="e.g. 7:30–8:10 before school"/>
+        </label>
+        <label>Notes
+          <textarea id="ed-notes" rows="3" placeholder="What you have seen yourself"></textarea>
+        </label>
+        <p class="hint mono" id="ed-coords"></p>
+        <div class="editor-actions">
+          <button class="btn btn-primary" type="submit">Save</button>
+          <button class="btn btn-danger" id="ed-delete" type="button">Delete</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="toast" id="toast" hidden></div>
+    <div class="modal" id="summary-modal" hidden>
+      <div class="modal-card">
+        <div class="editor-head">
+          <h3>Summary for Instinct</h3>
+          <button class="icon-btn" id="summary-close" type="button" aria-label="Close">✕</button>
+        </div>
+        <p class="hint">Copy this and paste it in the chat.</p>
+        <textarea id="summary-text" rows="16" readonly></textarea>
+        <div class="editor-actions">
+          <button class="btn btn-primary" id="summary-copy" type="button">Copy</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="assets/vendor/leaflet.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
