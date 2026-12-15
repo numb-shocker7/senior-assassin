@@ -748,6 +748,8 @@
         var panel = $('#panel-' + tab.dataset.tab);
         panel.classList.add('is-active');
         panel.hidden = false;
+        var scroller = $('.sidebar-body');
+        if (scroller) scroller.scrollTop = 0;
       });
     });
 

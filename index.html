@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="assets/vendor/leaflet.css"/>
-<link rel="stylesheet" href="assets/styles.css?v=7"/>
+<link rel="stylesheet" href="assets/styles.css?v=8"/>
 </head>
 <body>
 
@@ -187,6 +187,14 @@
       <!-- SETUP -->
       <section class="panel" id="panel-setup" role="tabpanel" hidden>
         <div class="panel-head"><h2>Game setup</h2></div>
+        <div class="sync-box">
+          <h3>Optional sync</h3>
+          <p class="hint">Leave this empty and the board never sends anything anywhere. Paste a URL you control (a webhook, an Apps Script endpoint, a small server) and every change is posted there as JSON.</p>
+          <label>Sync URL
+            <input type="url" id="setup-sync" placeholder="https://…  (blank = local only)" autocomplete="off" spellcheck="false"/>
+          </label>
+          <p class="hint" id="sync-status">Local only — nothing leaves this device.</p>
+        </div>
         <form class="stack" id="setup-form">
           <label>Game name
             <input type="text" id="setup-name" placeholder="Senior Assassin"/>
@@ -214,14 +222,6 @@
           <button class="btn btn-sm btn-danger" id="btn-reset" type="button">Clear everything</button>
         </div>
 
-        <div class="sync-box">
-          <h3>Optional sync</h3>
-          <p class="hint">Leave this empty and the board never sends anything anywhere. Paste a URL you control (a webhook, an Apps Script endpoint, a small server) and every change is posted there as JSON.</p>
-          <label>Sync URL
-            <input type="url" id="setup-sync" placeholder="https://…  (blank = local only)" autocomplete="off" spellcheck="false"/>
-          </label>
-          <p class="hint" id="sync-status">Local only — nothing leaves this device.</p>
-        </div>
 
         <p class="hint">Everything lives in this browser on this device. Export a JSON file to back it up or move it to another machine.</p>
       </section>
@@ -316,6 +316,6 @@
 </main>
 
 <script src="assets/vendor/leaflet.js"></script>
-<script src="assets/app.js?v=7"></script>
+<script src="assets/app.js?v=8"></script>
 </body>
 </html>

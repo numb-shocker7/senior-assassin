@@ -400,3 +400,6 @@ input[type="date"],input[type="datetime-local"]{color-scheme:dark}
   .map-toolbar .btn{padding:6px 9px;font-size:11.5px}
   .editor{max-height:82vh}
 }
+
+/* the sync box now sits at the top of Setup: no divider needed there */
+.panel .sync-box:first-of-type{margin-top:0;padding-top:0;border-top:0;margin-bottom:16px}
