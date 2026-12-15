@@ -806,7 +806,8 @@
       n++;
       seen[next] = 1;
       if (next === killer) {
-        html += step('', 'The chain loops back to ' + pname(killer) + ', who started it, so it goes round from there.');
+        if (killer === me) hits = true;
+        html += step(killer === me ? 'is-danger' : '', 'The chain loops back to ' + pname(killer) + (killer === me ? ', who is you.' : ', who started it, so it goes round from there.'));
         break;
       }
       var isMe = next === me;
