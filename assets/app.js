@@ -112,7 +112,10 @@
     var body = JSON.stringify(state);
     fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // text/plain keeps this a simple cross-origin request. A JSON content type
+      // triggers a preflight that plain web-app endpoints (Google Apps Script,
+      // for one) do not answer, which would block the send.
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: body
     }).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
