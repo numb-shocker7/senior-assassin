@@ -40,6 +40,8 @@
       zones: [],
       kills: [],
       threats: [],
+      hunts: [],
+      thinking: { meId: '' },
       gems: { balance: 0 },
       perks: [],
       sync: { url: '', lastAt: '', status: '' },
@@ -57,9 +59,16 @@
     var parsed;
     try { parsed = JSON.parse(raw); } catch (e) { return blankState(); }
     var base = blankState();
-    ['players', 'zones', 'kills', 'threats', 'perks'].forEach(function (k) {
+    ['players', 'zones', 'kills', 'threats', 'perks', 'hunts'].forEach(function (k) {
       if (!Array.isArray(parsed[k])) parsed[k] = base[k];
     });
+    parsed.hunts = parsed.hunts.filter(function (h) { return h && typeof h === 'object'; }).map(function (h) {
+      return {
+        id: h.id || uid(), hunter: String(h.hunter || ''), target: String(h.target || ''),
+        source: String(h.source || 'me'), trust: String(h.trust || 'likely'), intel: String(h.intel || '')
+      };
+    });
+    parsed.thinking = Object.assign(base.thinking, parsed.thinking || {});
     parsed.game = Object.assign(base.game, parsed.game || {});
     parsed.gems = Object.assign(base.gems, parsed.gems || {});
     parsed.sync = Object.assign(base.sync, parsed.sync || {});
@@ -324,6 +333,7 @@
     renderThreats();
     renderZones();
     renderLoadout();
+    renderThinking();
     renderSetup();
     renderMarkers();
   }
@@ -581,6 +591,284 @@
     openEditor('zone', id);
   }
 
+  /* ---- thinking: assignments, inheritance chain, who is pointed at me ---- */
+
+  function playerOptions() {
+    return state.players.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); })
+      .map(function (p) {
+        return '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.status === 'out' ? ' (out)' : '') + '</option>';
+      }).join('');
+  }
+
+  function pname(id) { var p = findPlayer(id); return p ? p.name : '—'; }
+  function huntFor(hunterId) {
+    return state.hunts.filter(function (h) { return h.hunter === hunterId; })[0] || null;
+  }
+  function targetOf(id) { var h = huntFor(id); return h ? h.target : ''; }
+  function meId() { return (state.thinking && state.thinking.meId) || ''; }
+
+  function chainFrom(startId) {
+    var out = [], seen = {}, cur = startId, d = 0;
+    seen[startId] = 1;
+    while (d < 12) {
+      var t = targetOf(cur);
+      if (!t || seen[t]) break;
+      seen[t] = 1; d++;
+      out.push({ id: t, d: d });
+      cur = t;
+    }
+    return out;
+  }
+
+  function riskSummary() {
+    var me = meId();
+    var res = { now: [], one: [], two: [], deep: [] };
+    if (!me) return res;
+    state.players.forEach(function (p) {
+      if (p.id === me) return;
+      var chain = chainFrom(p.id);
+      for (var i = 0; i < chain.length; i++) {
+        if (chain[i].id === me) {
+          var bucket = chain[i].d === 1 ? 'now' : chain[i].d === 2 ? 'one' : chain[i].d === 3 ? 'two' : 'deep';
+          res[bucket].push({ p: p, hops: chain[i].d });
+          break;
+        }
+      }
+    });
+    return res;
+  }
+
+  function renderWeb() {
+    var svg = $('#web');
+    if (!svg) return;
+    var W = 660, C = W / 2, R = 196;
+    var focusId = ($('#web-focus') && $('#web-focus').value) || '';
+    var me = meId();
+    var list = state.players.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+    var n = list.length;
+    var pos = {};
+    list.forEach(function (p, i) {
+      var a = (i / Math.max(n, 1)) * Math.PI * 2 - Math.PI / 2;
+      pos[p.id] = { x: C + R * Math.cos(a), y: C + R * Math.sin(a), a: a };
+    });
+    var connected = {};
+    state.hunts.forEach(function (h) { connected[h.hunter] = 1; connected[h.target] = 1; });
+
+    var lit = {};
+    if (focusId) {
+      lit[focusId] = 1;
+      var cur = focusId, guard = 0;
+      while (guard++ < 12) {
+        var t = targetOf(cur);
+        if (!t || lit[t]) break;
+        lit[t] = 1; cur = t;
+      }
+    }
+    var isLit = function (id) { return !focusId || lit[id]; };
+
+    var out = [];
+    out.push('<defs>' +
+      '<marker id="arw-sure" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
+      '<path d="M0,0 L10,5 L0,10 z" fill="#34d399"/></marker>' +
+      '<marker id="arw-likely" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
+      '<path d="M0,0 L10,5 L0,10 z" fill="#f59e0b"/></marker>' +
+      '</defs>');
+
+    state.hunts.forEach(function (h) {
+      var a = pos[h.hunter], b = pos[h.target];
+      if (!a || !b) return;
+      var sure = h.trust === 'sure';
+      var col = sure ? '#34d399' : '#f59e0b';
+      var op = isLit(h.hunter) && isLit(h.target) ? 0.95 : 0.14;
+      var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      var bend = 0.18;
+      var qx = mx + (C - mx) * bend, qy = my + (C - my) * bend;
+      out.push('<path class="web-edge" d="M' + a.x.toFixed(1) + ',' + a.y.toFixed(1) +
+        ' Q' + qx.toFixed(1) + ',' + qy.toFixed(1) + ' ' + b.x.toFixed(1) + ',' + b.y.toFixed(1) + '"' +
+        ' fill="none" stroke="' + col + '" stroke-width="' + (sure ? 2.2 : 1.7) + '"' +
+        ' stroke-opacity="' + op + '"' + (h.trust === 'guess' ? ' stroke-dasharray="5 4"' : '') +
+        ' marker-end="url(#arw-' + (sure ? 'sure' : 'likely') + ')"/>');
+    });
+
+    list.forEach(function (p) {
+      var q = pos[p.id];
+      var isMe = p.id === me;
+      var out2 = p.status === 'out';
+      var fill = isMe ? '#3a2f10' : out2 ? '#3a1a1f' : '#1c2734';
+      var stroke = isMe ? '#fbbf24' : out2 ? '#ff4d5a' : '#7f93aa';
+      var op = isLit(p.id) ? 1 : 0.2;
+      var r = isMe ? 15 : 12;
+      out.push('<g class="web-node' + (isMe ? ' is-me' : '') + '" opacity="' + op + '">' +
+        '<title>' + esc(p.name) + (out2 ? ' — eliminated' : ' — in play') + (isMe ? ' (you)' : '') +
+        (huntFor(p.id) ? ' · hunting ' + esc(pname(targetOf(p.id))) : '') + '</title>' +
+        '<circle cx="' + q.x.toFixed(1) + '" cy="' + q.y.toFixed(1) + '" r="' + r + '" fill="' + fill +
+        '" stroke="' + stroke + '" stroke-width="' + (isMe ? 2.6 : 1.4) + '"/>' +
+        '<text x="' + q.x.toFixed(1) + '" y="' + (q.y + 3.2).toFixed(1) + '" text-anchor="middle" ' +
+        'font-size="9" font-weight="700" fill="' + (out2 ? '#ffb3b9' : isMe ? '#fde68a' : '#c7d3e0') + '">' +
+        esc(initials(p.name)) + '</text></g>');
+
+      if (connected[p.id] || isMe || (focusId && lit[p.id])) {
+        var right = Math.cos(q.a) >= 0;
+        var lx = C + (R + 20) * Math.cos(q.a), ly = C + (R + 20) * Math.sin(q.a);
+        var rot = q.a * 180 / Math.PI + (right ? 0 : 180);
+        var nm = p.name.length > 17 ? p.name.slice(0, 16) + '…' : p.name;
+        out.push('<text class="web-label" x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '"' +
+          ' transform="rotate(' + rot.toFixed(1) + ' ' + lx.toFixed(1) + ' ' + ly.toFixed(1) + ')"' +
+          ' text-anchor="' + (right ? 'start' : 'end') + '" dominant-baseline="middle"' +
+          ' opacity="' + op + '" fill="' + (isMe ? '#fbbf24' : out2 ? '#ff9aa2' : '#9fb0c4') + '">' +
+          esc(nm) + '</text>');
+      }
+    });
+    var hunts = state.hunts.length;
+    var risk = meId() ? riskSummary() : null;
+    var cap1 = hunts ? hunts + (hunts === 1 ? ' assignment' : ' assignments') : 'no assignments yet';
+    var cap2 = risk && risk.now.length ? risk.now.length + ' pointed at you' : (meId() ? 'nobody pointed at you' : 'pick who you are');
+    out.push('<text x="' + C + '" y="' + (C - 6) + '" text-anchor="middle" fill="#5b6b7f" font-size="13" font-weight="600">' + esc(cap1) + '</text>');
+    out.push('<text x="' + C + '" y="' + (C + 14) + '" text-anchor="middle" fill="' + (risk && risk.now.length ? '#ff8d96' : '#4b5a6b') + '" font-size="12">' + esc(cap2) + '</text>');
+    svg.innerHTML = out.join('');
+    if (n === 0) svg.innerHTML = '<text x="330" y="330" text-anchor="middle" fill="#64748b" font-size="13">Add players to see the web</text>';
+  }
+
+  function renderThinking() {
+    var meSel = $('#thinking-me');
+    if (!meSel) return;
+    var keep = { hunter: $('#hunt-hunter').value, target: $('#hunt-target').value, source: $('#hunt-source').value };
+    var opts = playerOptions();
+    $('#hunt-hunter').innerHTML = opts;
+    $('#hunt-target').innerHTML = opts;
+    $('#hunt-source').innerHTML = '<option value="me">From the game itself</option>' + opts;
+    meSel.innerHTML = '<option value="">— pick yourself —</option>' + opts;
+    if (keep.hunter) $('#hunt-hunter').value = keep.hunter;
+    if (keep.target) $('#hunt-target').value = keep.target;
+    $('#hunt-source').value = keep.source || 'me';
+    meSel.value = meId();
+
+    var rows = state.hunts.slice().sort(function (a, b) { return pname(a.hunter).localeCompare(pname(b.hunter)); });
+    $('#hunt-list').innerHTML = rows.length ? rows.map(function (h) {
+      var src = (!h.source || h.source === 'me') ? 'From the game' : 'Told by ' + esc(pname(h.source));
+      return '<li class="item" data-hunt="' + h.id + '" tabindex="0">' +
+        '<div class="item-body">' +
+        '<div class="item-title"><span>' + esc(pname(h.hunter)) + ' → ' + esc(pname(h.target)) + '</span>' +
+        '<span class="pill ' + esc(h.trust || 'likely') + '">' + esc(h.trust || 'likely') + '</span></div>' +
+        '<div class="item-sub">' + src + (h.intel ? ' · ' + esc(h.intel) : '') + '</div>' +
+        '</div>' +
+        '<div class="item-actions"><button class="item-delete" data-del-hunt="' + h.id + '" title="Delete" aria-label="Delete assignment">✕</button></div>' +
+        '</li>';
+    }).join('') : '<li class="item list-empty"><div class="item-body"><div class="item-sub">No assignments yet. Pick a hunter and their target above.</div></div></li>';
+
+    var fSel = $('#web-focus');
+    if (fSel) {
+      var fv = fSel.value;
+      fSel.innerHTML = '<option value="">Everyone</option>' + playerOptions();
+      fSel.value = fv;
+    }
+    renderWeb();
+
+    var box = $('#risk-box');
+    if (!meId()) {
+      box.innerHTML = '<div class="think-line">Pick who you are and this reads out who is pointed at you.</div>';
+    } else {
+      var r = riskSummary();
+      var names = function (arr) { return arr.map(function (x) { return esc(x.p.name); }).join(', '); };
+      var html = '';
+      if (r.now.length) html += '<div class="think-line is-danger"><b>Pointed at you now:</b> ' + names(r.now) + '</div>';
+      if (r.one.length) html += '<div class="think-line"><b>Pointed at you after one elimination:</b> ' + names(r.one) + '</div>';
+      if (r.two.length) html += '<div class="think-line"><b>After two eliminations:</b> ' + names(r.two) + '</div>';
+      if (r.deep.length) html += '<div class="think-line"><b>Further down the chain:</b> ' + names(r.deep) + '</div>';
+      if (!html) html = '<div class="think-line">Nobody is pointed at you, and no chain reaches you within two eliminations.</div>';
+      box.innerHTML = html;
+    }
+
+    var k = $('#pred-killer').value, v = $('#pred-victim').value;
+    $('#pred-killer').innerHTML = opts;
+    $('#pred-victim').innerHTML = opts;
+    if (k) $('#pred-killer').value = k;
+    if (v) $('#pred-victim').value = v;
+  }
+
+  function runPrediction() {
+    var killer = $('#pred-killer').value, victim = $('#pred-victim').value;
+    var out = $('#pred-out');
+    var step = function (cls, text) {
+      return '<li class="item list-log-item ' + cls + '"><div class="item-body"><div class="item-sub think-step">' + esc(text) + '</div></div></li>';
+    };
+    if (!killer || !victim) { out.innerHTML = step('', 'Pick who is eliminating whom.'); return; }
+    if (killer === victim) { out.innerHTML = step('', 'A player cannot eliminate themselves.'); return; }
+    var me = meId();
+    var html = step('is-start', pname(killer) + ' eliminates ' + pname(victim) + '.');
+    var victimTarget = targetOf(victim);
+    if (!victimTarget) {
+      html += step('', pname(victim) + ' has no target recorded, so ' + pname(killer) + ' inherits nothing and keeps their own target.');
+      out.innerHTML = html; return;
+    }
+    var cur = killer, next = victimTarget, seen = {}, n = 0, hits = false;
+    while (next && n < 8) {
+      n++;
+      seen[next] = 1;
+      var isMe = next === me;
+      if (isMe) hits = true;
+      html += step(isMe ? 'is-danger' : '', pname(killer) + ' inherits ' + pname(next) + ' as their target.' + (isMe ? ' That is you.' : ''));
+      if (isMe) break;
+      var nn = targetOf(next);
+      if (!nn) { html += step('', pname(next) + ' has no target recorded, so the chain stops there.'); break; }
+      if (seen[nn]) { html += step('', 'It loops back to ' + pname(nn) + ', so it would go round from there.'); break; }
+      next = nn;
+    }
+    if (!hits) html += step('', 'Followed all the way through, the chain never points at you.');
+    out.innerHTML = html;
+  }
+
+  function wireThinking() {
+    if (!$('#thinking-me')) return;
+    $('#thinking-me').addEventListener('change', function (e) {
+      state.thinking = state.thinking || {};
+      state.thinking.meId = e.target.value;
+      save(); renderThinking();
+    });
+    $('#hunt-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var hunter = $('#hunt-hunter').value, target = $('#hunt-target').value;
+      if (!hunter || !target) { toast('Pick a hunter and a target'); return; }
+      if (hunter === target) { toast('A player cannot hunt themselves'); return; }
+      var existing = huntFor(hunter);
+      var payload = {
+        target: target, source: $('#hunt-source').value || 'me',
+        trust: $('#hunt-trust').value || 'likely', intel: $('#hunt-intel').value.trim()
+      };
+      if (existing) {
+        Object.assign(existing, payload);
+        toast('Assignment updated');
+      } else {
+        state.hunts.push(Object.assign({ id: uid(), hunter: hunter }, payload));
+        toast('Assignment added');
+      }
+      $('#hunt-intel').value = '';
+      save(); renderThinking();
+    });
+    $('#hunt-list').addEventListener('click', function (e) {
+      var del = e.target.closest('[data-del-hunt]');
+      if (del) {
+        state.hunts = state.hunts.filter(function (h) { return h.id !== del.getAttribute('data-del-hunt'); });
+        save(); renderThinking(); return;
+      }
+      var row = e.target.closest('[data-hunt]');
+      if (row) {
+        var h = huntFor(row.getAttribute('data-hunt')) ||
+          state.hunts.filter(function (x) { return x.id === row.getAttribute('data-hunt'); })[0];
+        if (h) {
+          $('#hunt-hunter').value = h.hunter;
+          $('#hunt-target').value = h.target;
+          $('#hunt-source').value = h.source || 'me';
+          $('#hunt-trust').value = h.trust || 'likely';
+          $('#hunt-intel').value = h.intel || '';
+          $('#hunt-intel').focus();
+        }
+      }
+    });
+    $('#pred-run').addEventListener('click', runPrediction);
+    $('#web-focus').addEventListener('change', renderWeb);
+  }
+
   /* ---------------- summary ---------------- */
 
   function buildSummary() {
@@ -640,6 +928,21 @@
       L2.push('');
       L2.push('MY SAFE ZONES: ' + state.zones.map(function (z) { return z.name; }).join(', '));
     }
+    if (state.hunts.length) {
+      L2.push('');
+      L2.push('TARGET ASSIGNMENTS:');
+      state.hunts.slice().sort(function (a, b) { return pname(a.hunter).localeCompare(pname(b.hunter)); }).forEach(function (h) {
+        var src = (!h.source || h.source === 'me') ? 'from the game' : 'told by ' + pname(h.source);
+        L2.push('  - ' + pname(h.hunter) + ' → ' + pname(h.target) + ' (' + src + ', ' + (h.trust || 'likely') + ')' + (h.intel ? '. ' + h.intel : ''));
+      });
+      if (meId()) {
+        var r = riskSummary();
+        var nm = function (arr) { return arr.map(function (x) { return x.p.name; }).join(', '); };
+        L2.push('POINTED AT ME: ' + (r.now.length ? nm(r.now) : 'nobody'));
+        if (r.one.length) L2.push('AFTER ONE ELIMINATION: ' + nm(r.one));
+        if (r.two.length) L2.push('AFTER TWO ELIMINATIONS: ' + nm(r.two));
+      }
+    }
     if (g.rules) { L2.push(''); L2.push('RULES: ' + g.rules); }
     return L2.join('\n');
   }
@@ -684,6 +987,8 @@
       }
       if (!window.confirm('Replace everything on this board with the file? This cannot be undone.')) return;
       state = Object.assign(blankState(), parsed);
+      if (!Array.isArray(state.hunts)) state.hunts = [];
+      state.thinking = Object.assign({ meId: '' }, state.thinking || {});
       save(); renderAll();
       if (typeof state.view.lat === 'number') map.setView([state.view.lat, state.view.lng], state.view.zoom || 11);
       setTileLayer(state.view.layer || 'dark');
@@ -748,6 +1053,7 @@
         var panel = $('#panel-' + tab.dataset.tab);
         panel.classList.add('is-active');
         panel.hidden = false;
+        document.body.classList.toggle('is-thinking', tab.dataset.tab === 'thinking');
         var scroller = $('.sidebar-body');
         if (scroller) scroller.scrollTop = 0;
       });
@@ -985,6 +1291,8 @@
       if (e.target.files && e.target.files[0]) importJson(e.target.files[0]);
       e.target.value = '';
     });
+
+    wireThinking();
 
     // keyboard
     document.addEventListener('keydown', function (e) {
