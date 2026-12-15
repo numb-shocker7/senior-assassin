@@ -168,8 +168,9 @@ input[type="date"],input[type="datetime-local"]{color-scheme:dark}
 .filters{display:flex;flex-direction:column;gap:9px;margin-bottom:13px}
 .segmented{display:flex;gap:3px;background:var(--bg-elev);border:1px solid var(--line);border-radius:10px;padding:3px}
 .seg{
-  flex:1;border:0;background:transparent;color:var(--muted);
+  flex:1 1 0;min-width:0;border:0;background:transparent;color:var(--muted);
   padding:6px 4px;font-size:11.5px;font-weight:500;border-radius:7px;cursor:pointer;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .seg:hover{color:var(--text)}
 .seg.is-active{background:#22303f;color:var(--text)}
@@ -356,7 +357,8 @@ input[type="date"],input[type="datetime-local"]{color-scheme:dark}
 /* ---------- responsive ---------- */
 @media (max-width:1000px){
   body{overflow:auto}
-  .layout{grid-template-columns:1fr;height:auto}
+  .layout{grid-template-columns:minmax(0,1fr);height:auto}
+  .sidebar,.sidebar-body,.tabs{min-width:0}
   .sidebar{order:2;border-right:0;border-top:1px solid var(--line);height:auto}
   .sidebar-body{overflow:visible;max-height:none}
   .map-wrap{order:1;height:56vh;min-height:340px}
@@ -379,3 +381,22 @@ input[type="date"],input[type="datetime-local"]{color-scheme:dark}
 #sync-status{font-size:11px;color:var(--muted-2)}
 #sync-status.ok{color:#7ff0c4}
 #sync-status.warn{color:#ffb3b8}
+
+/* ---------- narrow phones ---------- */
+@media (max-width:560px){
+  html,body{overflow-x:hidden;max-width:100%}
+  .topbar-actions{flex-wrap:wrap;justify-content:flex-end}
+  .layout,.sidebar,.sidebar-body{max-width:100%}
+  .panel-head{flex-wrap:wrap}
+  .panel-head .btn{width:100%}
+  .seg{font-size:10.5px;padding:6px 2px}
+  .filters,.segmented{max-width:100%}
+  .topbar-actions .btn{padding:7px 10px;font-size:12px}
+  .topbar-actions{gap:6px}
+  .chip{padding:5px 10px}
+  .chip-label{font-size:9.5px;letter-spacing:.06em}
+  .brand h1{max-width:140px}
+  .map-toolbar{gap:5px;padding:6px;max-width:calc(100% - 20px)}
+  .map-toolbar .btn{padding:6px 9px;font-size:11.5px}
+  .editor{max-height:82vh}
+}
