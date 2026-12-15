@@ -805,6 +805,10 @@
     while (next && n < 8) {
       n++;
       seen[next] = 1;
+      if (next === killer) {
+        html += step('', 'The chain loops back to ' + pname(killer) + ', who started it, so it goes round from there.');
+        break;
+      }
       var isMe = next === me;
       if (isMe) hits = true;
       html += step(isMe ? 'is-danger' : '', pname(killer) + ' inherits ' + pname(next) + ' as their target.' + (isMe ? ' That is you.' : ''));
