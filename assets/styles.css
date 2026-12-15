@@ -468,7 +468,8 @@ body.thinking-full .sidebar{border-right:0}
 body.thinking-full .sidebar-body{overflow:hidden;padding:14px 24px 18px}
 body.thinking-full #panel-thinking{display:flex;flex-direction:column;height:100%;min-height:0}
 body.thinking-full .think-cols{flex:1;min-height:0;overflow:hidden;
-  grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px 30px;align-items:stretch}
+  grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+  gap:24px 30px;align-items:stretch}
 body.thinking-full .think-col{min-height:0;overflow-y:auto;padding-right:6px}
 body.thinking-full .think-col:first-child{display:flex;flex-direction:column}
 body.thinking-full .web-wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:6px}
