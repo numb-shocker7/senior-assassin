@@ -685,7 +685,7 @@
     var W = 660, H = 660;
     if (full && wrapEl) {
       W = Math.max(380, Math.round(wrapEl.clientWidth) - 12);
-      H = Math.max(300, Math.round(wrapEl.clientHeight) - 12);
+      H = Math.max(200, Math.round(wrapEl.clientHeight) - 12);
     }
     var C = W / 2, CY = H / 2;
     var RX = W / 2 - 118, RY = H / 2 - 84;
