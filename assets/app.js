@@ -233,6 +233,11 @@
     });
   }
 
+  function zoneRadius(z) {
+    var r = Number(z.radius);
+    return isFinite(r) && r >= 10 ? r : 120;
+  }
+
   function zoneIcon() {
     return L.divIcon({
       className: 'pin-wrap',
@@ -251,7 +256,7 @@
     state.zones.forEach(function (z) {
       if (typeof z.lat !== 'number' || typeof z.lng !== 'number') return;
       var circle = L.circle([z.lat, z.lng], {
-        radius: 120, color: '#34d399', weight: 1, opacity: 0.55,
+        radius: zoneRadius(z), color: '#34d399', weight: 1, opacity: 0.55,
         fillColor: '#34d399', fillOpacity: 0.08, dashArray: '4 5'
       }).addTo(zoneLayer);
       var m = L.marker([z.lat, z.lng], { icon: zoneIcon(), draggable: true, title: z.name }).addTo(zoneLayer);
@@ -472,7 +477,7 @@
         '<div class="avatar zone">⌂</div>' +
         '<div class="item-body">' +
         '<div class="item-title"><span>' + esc(z.name) + '</span><span class="pill zone">Safe</span></div>' +
-        '<div class="item-sub">' + (typeof z.lat === 'number' ? 'Pinned on map' : 'No pin yet') + '</div>' +
+        '<div class="item-sub">' + (typeof z.lat === 'number' ? 'Pinned on map · ' + zoneRadius(z) + ' m radius' : 'No pin yet') + '</div>' +
         (z.notes ? '<div class="item-note">' + esc(z.notes) + '</div>' : '') +
         '</div>' +
         '<div class="item-actions"><button class="item-delete" data-del-zone="' + z.id + '" title="Delete" aria-label="Delete zone">✕</button></div>' +
@@ -531,6 +536,7 @@
     $('#ed-player-fields').style.display = isPlayer ? '' : 'none';
     $('#ed-location-wrap').style.display = isPlayer ? '' : 'none';
     $('#ed-times-wrap').style.display = isPlayer ? '' : 'none';
+    $('#ed-radius-wrap').style.display = isPlayer ? 'none' : '';
     fillEditor();
     $('#editor').hidden = false;
     renderPlayers(); renderZones();
@@ -547,6 +553,8 @@
       $('#ed-threat').value = item.threat || 'medium';
       $('#ed-location').value = item.location || '';
       $('#ed-times').value = item.times || '';
+    } else {
+      $('#ed-radius').value = zoneRadius(item);
     }
     $('#ed-notes').value = item.notes || '';
     $('#ed-coords').textContent = (typeof item.lat === 'number')
@@ -844,6 +852,9 @@
         item.threat = $('#ed-threat').value;
         item.location = $('#ed-location').value.trim();
         item.times = $('#ed-times').value.trim();
+      } else {
+        var rad = parseInt($('#ed-radius').value, 10);
+        item.radius = (isFinite(rad) && rad >= 10) ? rad : 120;
       }
       item.notes = $('#ed-notes').value.trim();
       save(); renderAll(); fillEditor();

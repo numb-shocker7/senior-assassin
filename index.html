@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="assets/vendor/leaflet.css"/>
-<link rel="stylesheet" href="assets/styles.css?v=5"/>
+<link rel="stylesheet" href="assets/styles.css?v=6"/>
 </head>
 <body>
 
@@ -284,6 +284,9 @@
         <label id="ed-times-wrap">Usual times out
           <input type="text" id="ed-times" placeholder="e.g. 7:30–8:10 before school"/>
         </label>
+        <label id="ed-radius-wrap">Radius in metres
+          <input type="number" id="ed-radius" min="30" step="5" placeholder="120"/>
+        </label>
         <label>Notes
           <textarea id="ed-notes" rows="3" placeholder="What you have seen yourself"></textarea>
         </label>
@@ -313,6 +316,6 @@
 </main>
 
 <script src="assets/vendor/leaflet.js"></script>
-<script src="assets/app.js?v=2"></script>
+<script src="assets/app.js?v=6"></script>
 </body>
 </html>
