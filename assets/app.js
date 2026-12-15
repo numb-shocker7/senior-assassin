@@ -52,6 +52,33 @@
 
   var memoryStore = null;
 
+  /* every route that builds a board - loading, importing, the example board, clearing -
+     goes through this, so no board can be missing a field a tab expects */
+  function normalizeState(raw) {
+    var base = blankState();
+    var s = (raw && typeof raw === 'object') ? raw : {};
+    ['players', 'zones', 'kills', 'threats', 'perks', 'hunts'].forEach(function (k) {
+      if (!Array.isArray(s[k])) s[k] = base[k];
+    });
+    s.hunts = s.hunts.filter(function (h) { return h && typeof h === 'object'; }).map(function (h) {
+      return {
+        id: h.id || uid(), hunter: String(h.hunter || ''), target: String(h.target || ''),
+        source: String(h.source || 'me'), trust: String(h.trust || 'likely'), intel: String(h.intel || '')
+      };
+    }).filter(function (h) { return h.hunter && h.target && h.hunter !== h.target; });
+    s.playerNotes = (s.playerNotes && typeof s.playerNotes === 'object' && !Array.isArray(s.playerNotes)) ? s.playerNotes : {};
+    Object.keys(s.playerNotes).forEach(function (k) {
+      if (typeof s.playerNotes[k] !== 'string') delete s.playerNotes[k];
+    });
+    s.thinking = Object.assign(base.thinking, s.thinking || {});
+    if (typeof s.thinking.meId !== 'string') s.thinking.meId = '';
+    s.game = Object.assign(base.game, s.game || {});
+    s.gems = Object.assign(base.gems, s.gems || {});
+    s.sync = Object.assign(base.sync, s.sync || {});
+    s.view = Object.assign(base.view, s.view || {});
+    return s;
+  }
+
   function load() {
     var raw = null;
     try { raw = window.localStorage.getItem(STORE_KEY); }
@@ -59,27 +86,7 @@
     if (!raw) return blankState();
     var parsed;
     try { parsed = JSON.parse(raw); } catch (e) { return blankState(); }
-    var base = blankState();
-    ['players', 'zones', 'kills', 'threats', 'perks', 'hunts'].forEach(function (k) {
-      if (!Array.isArray(parsed[k])) parsed[k] = base[k];
-    });
-    parsed.hunts = parsed.hunts.filter(function (h) { return h && typeof h === 'object'; }).map(function (h) {
-      return {
-        id: h.id || uid(), hunter: String(h.hunter || ''), target: String(h.target || ''),
-        source: String(h.source || 'me'), trust: String(h.trust || 'likely'), intel: String(h.intel || '')
-      };
-    });
-    parsed.playerNotes = (parsed.playerNotes && typeof parsed.playerNotes === 'object' && !Array.isArray(parsed.playerNotes))
-      ? parsed.playerNotes : {};
-    Object.keys(parsed.playerNotes).forEach(function (k) {
-      if (typeof parsed.playerNotes[k] !== 'string') delete parsed.playerNotes[k];
-    });
-    parsed.thinking = Object.assign(base.thinking, parsed.thinking || {});
-    parsed.game = Object.assign(base.game, parsed.game || {});
-    parsed.gems = Object.assign(base.gems, parsed.gems || {});
-    parsed.sync = Object.assign(base.sync, parsed.sync || {});
-    parsed.view = Object.assign(base.view, parsed.view || {});
-    return parsed;
+    return normalizeState(parsed);
   }
 
   var state = load();
@@ -910,7 +917,7 @@
   /* every candidate the victim's target set opens up, level by level */
   function inheritLevels(killer, victim, maxDepth) {
     var levels = [], seen = {};
-    seen[victim] = 1; seen[killer] = 1;
+    seen[victim] = 1;
     var frontier = huntsFrom(victim).map(function (h) { return { id: h.target, trust: h.trust || 'likely' }; });
     var d = 0;
     while (frontier.length && d < maxDepth) {
@@ -955,12 +962,14 @@
         : lv.d === 2
           ? 'If whoever that is gets eliminated in turn, they take over'
           : 'Another elimination after that would take over';
-      var hasMe = lv.items.some(function (it) { return it.id === me; });
+      var hasMe = me && lv.items.some(function (it) { return it.id === me; });
       if (hasMe && !reaches) reaches = lv.d;
+      var loops = lv.items.some(function (it) { return it.id === killer; });
       var list = lv.items.map(function (it) {
-        return esc(pname(it.id)) + ' <span class="pill ' + esc(it.trust) + '">' + esc(trustLabel(it.trust)) + '</span>';
+        return esc(pname(it.id)) + ' <span class="pill ' + esc(it.trust) + '">' + esc(trustLabel(it.trust)) + '</span>' +
+          (it.id === killer ? ' <span class="think-note">(back to where the chain started)</span>' : '');
       }).join(', ');
-      html += step(hasMe ? 'is-danger' : '', label + ': ' + list + '.' + (hasMe ? ' That is you.' : ''));
+      html += step(hasMe ? 'is-danger' : '', label + ': ' + list + '.' + (hasMe ? ' That is you.' : loops ? ' The chain has come back round to ' + esc(pname(killer)) + '.' : ''));
     });
     if (!reaches) html += plain('', 'Followed all the way through, none of those chains points at you.');
     out.innerHTML = html;
@@ -1208,16 +1217,7 @@
         toast('That file is not a game board export'); return;
       }
       if (!window.confirm('Replace everything on this board with the file? This cannot be undone.')) return;
-      state = Object.assign(blankState(), parsed);
-      if (!Array.isArray(state.hunts)) state.hunts = [];
-      state.hunts = state.hunts.filter(function (h) { return h && typeof h === 'object'; }).map(function (h) {
-        return {
-          id: h.id || uid(), hunter: String(h.hunter || ''), target: String(h.target || ''),
-          source: String(h.source || 'me'), trust: String(h.trust || 'likely'), intel: String(h.intel || '')
-        };
-      });
-      if (!state.playerNotes || typeof state.playerNotes !== 'object' || Array.isArray(state.playerNotes)) state.playerNotes = {};
-      state.thinking = Object.assign({ meId: '' }, state.thinking || {});
+      state = normalizeState(parsed);
       save(); renderAll();
       if (typeof state.view.lat === 'number') map.setView([state.view.lat, state.view.lng], state.view.zoom || 11);
       setTileLayer(state.view.layer || 'dark');
@@ -1231,19 +1231,20 @@
   function loadDemo() {
     var end = new Date(Date.now() + 3 * 86400000 + 4 * 3600000);
     var local = new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    state = {
+    var alex = { id: uid(), name: 'Alex', status: 'alive', threat: 'high', location: 'Same free period as me', times: '7:20\u20137:45 before school', notes: 'Walks the same route as me. Fast.', lat: 30.1042, lng: 31.3285 };
+    var sam = { id: uid(), name: 'Sam', status: 'alive', threat: 'medium', location: 'Bus stop by the bakery', times: '2:30 after school', notes: 'Travels in a group of three.', lat: 30.0931, lng: 31.3412 };
+    var jordan = { id: uid(), name: 'Jordan', status: 'alive', threat: 'low', location: 'Sports club side entrance', times: 'Weekends only', notes: 'Rarely out alone.', lat: 30.1155, lng: 31.3152 };
+    var riley = { id: uid(), name: 'Riley', status: 'out', threat: 'low', location: 'School car park', times: '', notes: 'Eliminated by me on day 2.', lat: 30.0876, lng: 31.3299 };
+    var notes = {};
+    notes[sam.id] = 'Never alone before school. The bus stop is the only gap.';
+    state = normalizeState({
       game: {
         name: 'Senior Assassin', roundEnd: local,
         startDate: '', endDate: '',
         rules: 'No hits on school grounds. Safe zone at home before 7am.',
         scoring: '10 gems per confirmed kill.'
       },
-      players: [
-        { id: uid(), name: 'Alex', status: 'alive', threat: 'high', location: 'Same free period as me', times: '7:20–7:45 before school', notes: 'Walks the same route as me. Fast.', lat: 30.1042, lng: 31.3285 },
-        { id: uid(), name: 'Sam', status: 'alive', threat: 'medium', location: 'Bus stop by the bakery', times: '2:30 after school', notes: 'Travels in a group of three.', lat: 30.0931, lng: 31.3412 },
-        { id: uid(), name: 'Jordan', status: 'alive', threat: 'low', location: 'Sports club side entrance', times: 'Weekends only', notes: 'Rarely out alone.', lat: 30.1155, lng: 31.3152 },
-        { id: uid(), name: 'Riley', status: 'out', threat: 'low', location: 'School car park', times: '', notes: 'Eliminated by me on day 2.', lat: 30.0876, lng: 31.3299 }
-      ],
+      players: [alex, sam, jordan, riley],
       zones: [
         { id: uid(), name: 'Home', notes: 'Safe until 7am and after 5pm.', lat: 30.0995, lng: 31.3205 },
         { id: uid(), name: 'Library', notes: 'Staff on the door, no hits inside.', lat: 30.1068, lng: 31.3350 }
@@ -1253,16 +1254,23 @@
         { id: uid(), by: 'Alex', target: 'Casey', date: new Date(Date.now() - 86400000).toISOString().slice(0, 10), place: 'Main street', method: 'Ambush', confirmed: false }
       ],
       threats: [
-        { id: uid(), name: 'Alex', severity: 'high', seen: 'Outside the gym, Tuesday', notes: 'Knows my route home.' },
+        { id: uid(), name: 'Sam', severity: 'high', seen: 'Outside the gym, Tuesday', notes: 'Knows my route home.' },
         { id: uid(), name: 'Two-person team', severity: 'medium', seen: 'Car park', notes: 'One distracts, one tags.' }
       ],
+      hunts: [
+        { id: uid(), hunter: alex.id, target: jordan.id, source: 'me', trust: 'likely', intel: 'He asked which gate I leave by, so I asked him back.' },
+        { id: uid(), hunter: jordan.id, target: sam.id, source: 'me', trust: 'sure', intel: 'Saw the two of them together after practice.' },
+        { id: uid(), hunter: sam.id, target: alex.id, source: 'me', trust: 'guess', intel: 'Someone said Sam has me. Not confirmed.' }
+      ],
+      playerNotes: notes,
+      thinking: { meId: alex.id },
       gems: { balance: 25 },
       perks: [
         { id: uid(), name: 'Shield', cost: 10, status: 'active' },
         { id: uid(), name: 'Decoy', cost: 5, status: 'available' }
       ],
       view: { lat: 30.1015, lng: 31.3300, zoom: 13, layer: 'dark' }
-    };
+    });
     save(); renderAll();
     map.setView([state.view.lat, state.view.lng], state.view.zoom);
     setTileLayer(state.view.layer);
@@ -1499,7 +1507,7 @@
     });
     $('#btn-reset').addEventListener('click', function () {
       if (!window.confirm('Clear everything on this board? Export first if you want a backup.')) return;
-      state = blankState();
+      state = normalizeState(blankState());
       save(); renderAll();
       map.setView([DEFAULT_VIEW.lat, DEFAULT_VIEW.lng], DEFAULT_VIEW.zoom);
       setTileLayer('dark');

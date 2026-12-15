@@ -484,3 +484,4 @@ body.thinking-full .think-head:first-child{margin-top:0}
   .row-3{grid-template-columns:minmax(0,1fr)}
   .row-3 .btn{width:100%}
 }
+.think-note{color:var(--muted-2);font-size:11px}
