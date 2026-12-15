@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="assets/vendor/leaflet.css"/>
-<link rel="stylesheet" href="assets/styles.css?v=11"/>
+<link rel="stylesheet" href="assets/styles.css?v=12"/>
 </head>
 <body>
 
@@ -140,71 +140,129 @@
 
       <!-- THINKING -->
       <section class="panel" id="panel-thinking" role="tabpanel" hidden>
-        <div class="panel-head"><h2>Thinking</h2></div>
+        <div class="panel-head">
+          <h2>Thinking</h2>
+          <button class="btn btn-sm" id="btn-think-full" type="button" aria-pressed="false">Full screen</button>
+        </div>
         <p class="hint">Who is hunting whom, and what one elimination would set off. A killer inherits the target of the player they eliminate.</p>
 
         <label class="think-me">You are
           <select id="thinking-me"></select>
         </label>
 
-        <div class="web-legend">
-          <span class="lg"><i class="lg-dot alive"></i>in play</span>
-          <span class="lg"><i class="lg-dot out"></i>eliminated</span>
-          <span class="lg"><i class="lg-dot you"></i>you</span>
-          <span class="lg"><i class="lg-line sure"></i>confirmed</span>
-          <span class="lg"><i class="lg-line likely"></i>suspected</span>
-        </div>
-        <div class="web-wrap">
-          <svg id="web" viewBox="0 0 660 660" role="img" aria-label="Web of who is hunting whom"></svg>
-        </div>
-        <label class="web-focus">Follow a chain
-          <select id="web-focus"></select>
-        </label>
+        <div class="think-cols">
+          <div class="think-col">
 
-        <div class="think-box" id="risk-box"></div>
+            <div class="web-legend">
+              <span class="lg"><i class="lg-dot alive"></i>in play</span>
+              <span class="lg"><i class="lg-dot out"></i>eliminated</span>
+              <span class="lg"><i class="lg-dot you"></i>you</span>
+              <span class="lg"><i class="lg-line sure"></i>confirmed</span>
+              <span class="lg"><i class="lg-line likely"></i>suspected</span>
+            </div>
+            <div class="web-wrap">
+              <svg id="web" viewBox="0 0 660 660" role="img" aria-label="Web of who is hunting whom"></svg>
+            </div>
+            <label class="web-focus">Follow a chain
+              <select id="web-focus"></select>
+            </label>
 
-        <form class="stack" id="hunt-form">
-          <div class="row-2">
-            <label>Hunter
-              <select id="hunt-hunter" required></select>
-            </label>
-            <label>Target
-              <select id="hunt-target" required></select>
-            </label>
+            <div class="think-box" id="risk-box"></div>
           </div>
-          <div class="row-2">
-            <label>Told by
-              <select id="hunt-source"></select>
-            </label>
-            <label>How sure
-              <select id="hunt-trust">
-                <option value="sure">Sure</option>
-                <option value="likely" selected>Likely</option>
-                <option value="guess">Guess</option>
-              </select>
-            </label>
-          </div>
-          <label>What they said
-            <input type="text" id="hunt-intel" placeholder="e.g. he is going for Yassin next"/>
-          </label>
-          <button class="btn btn-primary" type="submit">Save assignment</button>
-        </form>
 
-        <ul class="list" id="hunt-list"></ul>
+          <div class="think-col">
 
-        <div class="panel-head think-head"><h2>What if…</h2></div>
-        <div class="stack">
-          <div class="row-2">
-            <label>If
-              <select id="pred-killer"></select>
+            <div class="panel-head think-head"><h2>Assignments</h2></div>
+            <p class="hint">One link per line. A player can have more than one possible target, so keep as many as you have.</p>
+            <form class="stack" id="hunt-form">
+              <div class="row-2">
+                <label>Hunter
+                  <select id="hunt-hunter" required></select>
+                </label>
+                <label>Target
+                  <select id="hunt-target" required></select>
+                </label>
+              </div>
+              <div class="row-2">
+                <label>Told by
+                  <select id="hunt-source"></select>
+                </label>
+                <label>How sure
+                  <select id="hunt-trust">
+                    <option value="sure">Sure</option>
+                    <option value="likely" selected>Likely</option>
+                    <option value="guess">Guess</option>
+                  </select>
+                </label>
+              </div>
+              <label>What they said
+                <input type="text" id="hunt-intel" placeholder="e.g. he is going for Yassin next"/>
+              </label>
+              <button class="btn btn-primary" type="submit">Save assignment</button>
+            </form>
+
+            <ul class="list" id="hunt-list"></ul>
+
+            <div class="panel-head think-head"><h2>Player by player</h2></div>
+            <p class="hint">Pick a player for your own note on them, and for every possible target and every possible hunter you have on them, each with how sure you are.</p>
+            <label class="web-focus">Player
+              <select id="pp-player"></select>
             </label>
-            <label>eliminates
-              <select id="pred-victim"></select>
+            <label class="pp-note-label">Your note on them
+              <textarea id="pp-note" rows="3" placeholder="What you know about them: routes, habits, who they are after"></textarea>
             </label>
+
+            <div class="pp-block">
+              <div class="pp-head">Possible targets <span class="pp-count" id="pp-target-count"></span></div>
+              <ul class="list" id="pp-targets"></ul>
+              <div class="row-3">
+                <label>Add a target
+                  <select id="pp-target-add"></select>
+                </label>
+                <label>How sure
+                  <select id="pp-target-trust">
+                    <option value="sure">Sure</option>
+                    <option value="likely" selected>Likely</option>
+                    <option value="guess">Guess</option>
+                  </select>
+                </label>
+                <button class="btn btn-sm" id="pp-target-btn" type="button">+ Add</button>
+              </div>
+            </div>
+
+            <div class="pp-block">
+              <div class="pp-head">Possible hunters <span class="pp-count" id="pp-hunter-count"></span></div>
+              <ul class="list" id="pp-hunters"></ul>
+              <div class="row-3">
+                <label>Add a hunter
+                  <select id="pp-hunter-add"></select>
+                </label>
+                <label>How sure
+                  <select id="pp-hunter-trust">
+                    <option value="sure">Sure</option>
+                    <option value="likely" selected>Likely</option>
+                    <option value="guess">Guess</option>
+                  </select>
+                </label>
+                <button class="btn btn-sm" id="pp-hunter-btn" type="button">+ Add</button>
+              </div>
+            </div>
+
+            <div class="panel-head think-head"><h2>What if…</h2></div>
+            <div class="stack">
+              <div class="row-2">
+                <label>If
+                  <select id="pred-killer"></select>
+                </label>
+                <label>eliminates
+                  <select id="pred-victim"></select>
+                </label>
+              </div>
+              <button class="btn btn-primary" type="button" id="pred-run">Run the chain</button>
+            </div>
+            <ul class="list list-log" id="pred-out"></ul>
           </div>
-          <button class="btn btn-primary" type="button" id="pred-run">Run the chain</button>
         </div>
-        <ul class="list list-log" id="pred-out"></ul>
       </section>
 
       <!-- ZONES -->
@@ -386,6 +444,6 @@
 </main>
 
 <script src="assets/vendor/leaflet.js"></script>
-<script src="assets/app.js?v=11"></script>
+<script src="assets/app.js?v=12"></script>
 </body>
 </html>

@@ -444,3 +444,42 @@ body.is-thinking .layout{grid-template-columns:620px minmax(0,1fr)}
 .web-focus{display:flex;flex-direction:column;gap:6px;font-size:11px;font-weight:600;letter-spacing:.06em;
   text-transform:uppercase;color:var(--muted-2);margin:0 0 14px}
 .web-focus select{text-transform:none;letter-spacing:0;font-weight:500;font-size:13px}
+
+/* ---------- thinking: player by player ---------- */
+.think-cols{display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
+.think-col{min-width:0}
+.pp-note-label{margin:0 0 14px}
+.pp-note-label textarea{font-size:12.5px;line-height:1.5}
+.pp-block{border-top:1px solid var(--line-soft);padding-top:12px;margin:0 0 16px}
+.pp-head{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted-2);
+  font-weight:600;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px}
+.pp-count{color:var(--muted-2);opacity:.75;letter-spacing:.04em;text-transform:none;font-weight:500}
+.pp-block .list{margin-bottom:10px}
+.row-3{display:grid;grid-template-columns:minmax(0,1fr) 108px auto;gap:8px;align-items:end}
+.row-3 .btn{white-space:nowrap}
+.trust-cycle{border:0;cursor:pointer;font-family:inherit;line-height:1.4}
+.trust-cycle:hover{filter:brightness(1.18)}
+.item-title .trust-cycle{margin-left:8px}
+
+/* ---------- thinking: full screen ---------- */
+body.thinking-full .map-wrap{display:none}
+body.thinking-full .layout{grid-template-columns:minmax(0,1fr)}
+body.thinking-full .sidebar{border-right:0}
+body.thinking-full .sidebar-body{overflow:hidden;padding:14px 24px 18px}
+body.thinking-full #panel-thinking{display:flex;flex-direction:column;height:100%;min-height:0}
+body.thinking-full .think-cols{flex:1;min-height:0;overflow:hidden;
+  grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:24px 30px;align-items:stretch}
+body.thinking-full .think-col{min-height:0;overflow-y:auto;padding-right:6px}
+body.thinking-full .think-col:first-child{display:flex;flex-direction:column}
+body.thinking-full .web-wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:6px}
+body.thinking-full #web{display:block;width:100%;height:100%;max-width:100%;max-height:100%}
+body.thinking-full .web-legend{margin-bottom:8px}
+body.thinking-full .think-me{max-width:420px}
+body.thinking-full .think-head:first-child{margin-top:0}
+@media (max-width:900px){
+  body.thinking-full .think-cols{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:560px){
+  .row-3{grid-template-columns:minmax(0,1fr)}
+  .row-3 .btn{width:100%}
+}

@@ -41,6 +41,7 @@
       kills: [],
       threats: [],
       hunts: [],
+      playerNotes: {},
       thinking: { meId: '' },
       gems: { balance: 0 },
       perks: [],
@@ -67,6 +68,11 @@
         id: h.id || uid(), hunter: String(h.hunter || ''), target: String(h.target || ''),
         source: String(h.source || 'me'), trust: String(h.trust || 'likely'), intel: String(h.intel || '')
       };
+    });
+    parsed.playerNotes = (parsed.playerNotes && typeof parsed.playerNotes === 'object' && !Array.isArray(parsed.playerNotes))
+      ? parsed.playerNotes : {};
+    Object.keys(parsed.playerNotes).forEach(function (k) {
+      if (typeof parsed.playerNotes[k] !== 'string') delete parsed.playerNotes[k];
     });
     parsed.thinking = Object.assign(base.thinking, parsed.thinking || {});
     parsed.game = Object.assign(base.game, parsed.game || {});
@@ -591,7 +597,7 @@
     openEditor('zone', id);
   }
 
-  /* ---- thinking: assignments, inheritance chain, who is pointed at me ---- */
+  /* ---- thinking: who hunts whom, candidates, notes, the chain, the web ---- */
 
   function playerOptions() {
     return state.players.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); })
@@ -601,47 +607,95 @@
   }
 
   function pname(id) { var p = findPlayer(id); return p ? p.name : '—'; }
-  function huntFor(hunterId) {
-    return state.hunts.filter(function (h) { return h.hunter === hunterId; })[0] || null;
-  }
-  function targetOf(id) { var h = huntFor(id); return h ? h.target : ''; }
   function meId() { return (state.thinking && state.thinking.meId) || ''; }
+  function huntsFrom(id) { return state.hunts.filter(function (h) { return h.hunter === id; }); }
+  function huntsTo(id) { return state.hunts.filter(function (h) { return h.target === id; }); }
+  function noteFor(id) { return (state.playerNotes && state.playerNotes[id]) || ''; }
+  var TRUST_RANK = { sure: 0, likely: 1, guess: 2 };
+  function trustLabel(t) { return t === 'sure' ? 'sure' : t === 'guess' ? 'guess' : 'suspected'; }
+  function byName(a, b) { return pname(a).localeCompare(pname(b)); }
 
-  function chainFrom(startId) {
-    var out = [], seen = {}, cur = startId, d = 0;
-    seen[startId] = 1;
-    while (d < 12) {
-      var t = targetOf(cur);
-      if (!t || seen[t]) break;
-      seen[t] = 1; d++;
-      out.push({ id: t, d: d });
-      cur = t;
-    }
-    return out;
+  function sortHunts(list, key) {
+    return list.slice().sort(function (a, b) {
+      var d = (TRUST_RANK[a.trust] == null ? 1 : TRUST_RANK[a.trust]) - (TRUST_RANK[b.trust] == null ? 1 : TRUST_RANK[b.trust]);
+      return d !== 0 ? d : pname(a[key]).localeCompare(pname(b[key]));
+    });
   }
 
+  function addEdge(hunter, target, trust, source, intel) {
+    var have = state.hunts.filter(function (h) { return h.hunter === hunter && h.target === target; })[0];
+    if (have) {
+      if (trust) have.trust = trust;
+      if (source) have.source = source;
+      if (intel) have.intel = intel;
+      return have;
+    }
+    var e = { id: uid(), hunter: hunter, target: target, source: source || 'me', trust: trust || 'likely', intel: intel || '' };
+    state.hunts.push(e);
+    return e;
+  }
+
+  /* who is pointed at me, walking the edges backwards: anyone hunting me now, anyone hunting
+     those players after one elimination, and so on. Several candidates per player are fine. */
   function riskSummary() {
     var me = meId();
     var res = { now: [], one: [], two: [], deep: [] };
     if (!me) return res;
-    state.players.forEach(function (p) {
-      if (p.id === me) return;
-      var chain = chainFrom(p.id);
-      for (var i = 0; i < chain.length; i++) {
-        if (chain[i].id === me) {
-          var bucket = chain[i].d === 1 ? 'now' : chain[i].d === 2 ? 'one' : chain[i].d === 3 ? 'two' : 'deep';
-          res[bucket].push({ p: p, hops: chain[i].d });
-          break;
-        }
-      }
-    });
+    var seen = {}; seen[me] = 1;
+    var frontier = [me];
+    for (var hop = 1; hop <= 4 && frontier.length; hop++) {
+      var bucket = hop === 1 ? 'now' : hop === 2 ? 'one' : hop === 3 ? 'two' : 'deep';
+      var next = [];
+      frontier.forEach(function (id) {
+        sortHunts(huntsTo(id), 'hunter').forEach(function (h) {
+          if (seen[h.hunter]) return;
+          seen[h.hunter] = 1;
+          res[bucket].push({ id: h.hunter, trust: h.trust || 'likely', hops: hop });
+          next.push(h.hunter);
+        });
+      });
+      frontier = next;
+    }
     return res;
+  }
+
+  /* every player a chain could reach from a starting player, following all candidates */
+  function reachFrom(startId, maxDepth) {
+    var lit = {}, seen = {}, frontier = [startId], d = 0;
+    lit[startId] = 1; seen[startId] = 1;
+    while (frontier.length && d < maxDepth) {
+      d++;
+      var next = [];
+      frontier.forEach(function (id) {
+        huntsFrom(id).forEach(function (h) {
+          if (seen[h.target]) return;
+          seen[h.target] = 1; lit[h.target] = 1; next.push(h.target);
+        });
+      });
+      frontier = next;
+    }
+    return lit;
   }
 
   function renderWeb() {
     var svg = $('#web');
     if (!svg) return;
-    var W = 660, C = W / 2, R = 196;
+    var wrapEl = svg.parentNode;
+    var full = document.body.classList.contains('thinking-full');
+    var W = 660, H = 660;
+    if (full && wrapEl) {
+      W = Math.max(380, Math.round(wrapEl.clientWidth) - 12);
+      H = Math.max(300, Math.round(wrapEl.clientHeight) - 12);
+    }
+    var C = W / 2, CY = H / 2;
+    var RX = W / 2 - 118, RY = H / 2 - 84;
+    if (!full) { RY = RX; }
+    else {
+      if (RY < RX * 0.5) RY = Math.min(RX * 0.5, H / 2 - 34);
+      if (RY > H / 2 - 34) RY = H / 2 - 34;
+    }
+    if (RX > W / 2 - 30) RX = W / 2 - 30;
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     var focusId = ($('#web-focus') && $('#web-focus').value) || '';
     var me = meId();
     var list = state.players.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
@@ -649,21 +703,12 @@
     var pos = {};
     list.forEach(function (p, i) {
       var a = (i / Math.max(n, 1)) * Math.PI * 2 - Math.PI / 2;
-      pos[p.id] = { x: C + R * Math.cos(a), y: C + R * Math.sin(a), a: a };
+      pos[p.id] = { x: C + RX * Math.cos(a), y: CY + RY * Math.sin(a), a: a };
     });
     var connected = {};
     state.hunts.forEach(function (h) { connected[h.hunter] = 1; connected[h.target] = 1; });
 
-    var lit = {};
-    if (focusId) {
-      lit[focusId] = 1;
-      var cur = focusId, guard = 0;
-      while (guard++ < 12) {
-        var t = targetOf(cur);
-        if (!t || lit[t]) break;
-        lit[t] = 1; cur = t;
-      }
-    }
+    var lit = focusId ? reachFrom(focusId, 12) : null;
     var isLit = function (id) { return !focusId || lit[id]; };
 
     var out = [];
@@ -676,13 +721,13 @@
 
     state.hunts.forEach(function (h) {
       var a = pos[h.hunter], b = pos[h.target];
-      if (!a || !b) return;
+      if (!a || !b || h.hunter === h.target) return;
       var sure = h.trust === 'sure';
       var col = sure ? '#34d399' : '#f59e0b';
       var op = isLit(h.hunter) && isLit(h.target) ? 0.95 : 0.14;
       var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       var bend = 0.18;
-      var qx = mx + (C - mx) * bend, qy = my + (C - my) * bend;
+      var qx = mx + (C - mx) * bend, qy = my + (CY - my) * bend;
       out.push('<path class="web-edge" d="M' + a.x.toFixed(1) + ',' + a.y.toFixed(1) +
         ' Q' + qx.toFixed(1) + ',' + qy.toFixed(1) + ' ' + b.x.toFixed(1) + ',' + b.y.toFixed(1) + '"' +
         ' fill="none" stroke="' + col + '" stroke-width="' + (sure ? 2.2 : 1.7) + '"' +
@@ -698,9 +743,13 @@
       var stroke = isMe ? '#fbbf24' : out2 ? '#ff4d5a' : '#7f93aa';
       var op = isLit(p.id) ? 1 : 0.2;
       var r = isMe ? 15 : 12;
+      var tg = huntsFrom(p.id);
+      var huntText = tg.length
+        ? ' · hunting ' + tg.map(function (h) { return pname(h.target) + (h.trust === 'sure' ? '' : ' (' + trustLabel(h.trust) + ')'); }).join(', ')
+        : '';
       out.push('<g class="web-node' + (isMe ? ' is-me' : '') + '" opacity="' + op + '">' +
-        '<title>' + esc(p.name) + (out2 ? ' — eliminated' : ' — in play') + (isMe ? ' (you)' : '') +
-        (huntFor(p.id) ? ' · hunting ' + esc(pname(targetOf(p.id))) : '') + '</title>' +
+        '<title>' + esc(p.name) + (out2 ? ' — eliminated' : ' — in play') + (isMe ? ' (you)' : '') + esc(huntText) +
+        (noteFor(p.id) ? ' · note: ' + esc(noteFor(p.id)) : '') + '</title>' +
         '<circle cx="' + q.x.toFixed(1) + '" cy="' + q.y.toFixed(1) + '" r="' + r + '" fill="' + fill +
         '" stroke="' + stroke + '" stroke-width="' + (isMe ? 2.6 : 1.4) + '"/>' +
         '<text x="' + q.x.toFixed(1) + '" y="' + (q.y + 3.2).toFixed(1) + '" text-anchor="middle" ' +
@@ -708,25 +757,49 @@
         esc(initials(p.name)) + '</text></g>');
 
       if (connected[p.id] || isMe || (focusId && lit[p.id])) {
-        var right = Math.cos(q.a) >= 0;
-        var lx = C + (R + 20) * Math.cos(q.a), ly = C + (R + 20) * Math.sin(q.a);
-        var rot = q.a * 180 / Math.PI + (right ? 0 : 180);
-        var nm = p.name.length > 17 ? p.name.slice(0, 16) + '…' : p.name;
+        var ca = Math.cos(q.a), sa = Math.sin(q.a);
+        var nm = p.name.length > 16 ? p.name.slice(0, 15) + '…' : p.name;
+        var anchor, lx, ly;
+        if (Math.abs(ca) >= 0.5) {
+          anchor = ca > 0 ? 'start' : 'end';
+          lx = q.x + (ca > 0 ? 15 : -15);
+          ly = q.y + 3.5;
+        } else {
+          anchor = 'middle';
+          lx = q.x;
+          ly = q.y + (sa > 0 ? 26 : -16);
+        }
         out.push('<text class="web-label" x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '"' +
-          ' transform="rotate(' + rot.toFixed(1) + ' ' + lx.toFixed(1) + ' ' + ly.toFixed(1) + ')"' +
-          ' text-anchor="' + (right ? 'start' : 'end') + '" dominant-baseline="middle"' +
+          ' text-anchor="' + anchor + '"' +
           ' opacity="' + op + '" fill="' + (isMe ? '#fbbf24' : out2 ? '#ff9aa2' : '#9fb0c4') + '">' +
           esc(nm) + '</text>');
       }
     });
-    var hunts = state.hunts.length;
+    var links = state.hunts.length;
     var risk = meId() ? riskSummary() : null;
-    var cap1 = hunts ? hunts + (hunts === 1 ? ' assignment' : ' assignments') : 'no assignments yet';
+    var cap1 = links ? links + (links === 1 ? ' link' : ' links') : 'no links yet';
     var cap2 = risk && risk.now.length ? risk.now.length + ' pointed at you' : (meId() ? 'nobody pointed at you' : 'pick who you are');
-    out.push('<text x="' + C + '" y="' + (C - 6) + '" text-anchor="middle" fill="#5b6b7f" font-size="13" font-weight="600">' + esc(cap1) + '</text>');
-    out.push('<text x="' + C + '" y="' + (C + 14) + '" text-anchor="middle" fill="' + (risk && risk.now.length ? '#ff8d96' : '#4b5a6b') + '" font-size="12">' + esc(cap2) + '</text>');
+    out.push('<text x="' + C + '" y="' + (CY - 6) + '" text-anchor="middle" fill="#5b6b7f" font-size="13" font-weight="600">' + esc(cap1) + '</text>');
+    out.push('<text x="' + C + '" y="' + (CY + 14) + '" text-anchor="middle" fill="' + (risk && risk.now.length ? '#ff8d96' : '#4b5a6b') + '" font-size="12">' + esc(cap2) + '</text>');
     svg.innerHTML = out.join('');
-    if (n === 0) svg.innerHTML = '<text x="330" y="330" text-anchor="middle" fill="#64748b" font-size="13">Add players to see the web</text>';
+    if (n === 0) svg.innerHTML = '<text x="' + C + '" y="' + CY + '" text-anchor="middle" fill="#64748b" font-size="13">Add players to see the web</text>';
+  }
+
+  function edgeRow(h, otherId) {
+    var src = (!h.source || h.source === 'me') ? 'from the game' : 'told by ' + esc(pname(h.source));
+    return '<li class="item" data-hunt="' + h.id + '" tabindex="0">' +
+      '<div class="item-body">' +
+      '<div class="item-title"><span>' + esc(pname(otherId)) + '</span>' +
+      '<button class="pill trust-cycle ' + esc(h.trust || 'likely') + '" type="button" data-hunt-trust="' + h.id +
+      '" title="Click to change how sure you are">' + esc(trustLabel(h.trust)) + '</button></div>' +
+      '<div class="item-sub">' + src + (h.intel ? ' · ' + esc(h.intel) : '') + '</div>' +
+      '</div>' +
+      '<div class="item-actions"><button class="item-delete" data-del-hunt="' + h.id + '" title="Remove" aria-label="Remove">✕</button></div>' +
+      '</li>';
+  }
+
+  function emptyRow(text) {
+    return '<li class="item list-empty"><div class="item-body"><div class="item-sub">' + esc(text) + '</div></div></li>';
   }
 
   function renderThinking() {
@@ -743,18 +816,18 @@
     $('#hunt-source').value = keep.source || 'me';
     meSel.value = meId();
 
-    var rows = state.hunts.slice().sort(function (a, b) { return pname(a.hunter).localeCompare(pname(b.hunter)); });
+    var rows = sortHunts(state.hunts, 'hunter');
     $('#hunt-list').innerHTML = rows.length ? rows.map(function (h) {
       var src = (!h.source || h.source === 'me') ? 'From the game' : 'Told by ' + esc(pname(h.source));
       return '<li class="item" data-hunt="' + h.id + '" tabindex="0">' +
         '<div class="item-body">' +
         '<div class="item-title"><span>' + esc(pname(h.hunter)) + ' → ' + esc(pname(h.target)) + '</span>' +
-        '<span class="pill ' + esc(h.trust || 'likely') + '">' + esc(h.trust || 'likely') + '</span></div>' +
+        '<span class="pill ' + esc(h.trust || 'likely') + '">' + esc(trustLabel(h.trust)) + '</span></div>' +
         '<div class="item-sub">' + src + (h.intel ? ' · ' + esc(h.intel) : '') + '</div>' +
         '</div>' +
         '<div class="item-actions"><button class="item-delete" data-del-hunt="' + h.id + '" title="Delete" aria-label="Delete assignment">✕</button></div>' +
         '</li>';
-    }).join('') : '<li class="item list-empty"><div class="item-body"><div class="item-sub">No assignments yet. Pick a hunter and their target above.</div></div></li>';
+    }).join('') : emptyRow('No assignments yet. Pick a hunter and their target above.');
 
     var fSel = $('#web-focus');
     if (fSel) {
@@ -769,7 +842,11 @@
       box.innerHTML = '<div class="think-line">Pick who you are and this reads out who is pointed at you.</div>';
     } else {
       var r = riskSummary();
-      var names = function (arr) { return arr.map(function (x) { return esc(x.p.name); }).join(', '); };
+      var names = function (arr) {
+        return arr.map(function (x) {
+          return esc(pname(x.id)) + ' <span class="pill ' + esc(x.trust) + '">' + esc(trustLabel(x.trust)) + '</span>';
+        }).join(', ');
+      };
       var html = '';
       if (r.now.length) html += '<div class="think-line is-danger"><b>Pointed at you now:</b> ' + names(r.now) + '</div>';
       if (r.one.length) html += '<div class="think-line"><b>Pointed at you after one elimination:</b> ' + names(r.one) + '</div>';
@@ -779,6 +856,8 @@
       box.innerHTML = html;
     }
 
+    renderPlayerPanel();
+
     var k = $('#pred-killer').value, v = $('#pred-victim').value;
     $('#pred-killer').innerHTML = opts;
     $('#pred-victim').innerHTML = opts;
@@ -786,41 +865,115 @@
     if (v) $('#pred-victim').value = v;
   }
 
+  /* one player at a time: their note, their possible targets, their possible hunters */
+  function renderPlayerPanel() {
+    var sel = $('#pp-player');
+    if (!sel) return;
+    var want = sel.value || meId() || (state.players[0] && state.players[0].id) || '';
+    sel.innerHTML = state.players.length
+      ? state.players.slice().sort(byName).map(function (p) {
+          return '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.status === 'out' ? ' (out)' : '') +
+            (p.id === meId() ? ' — you' : '') + '</option>';
+        }).join('')
+      : '<option value="">— no players yet —</option>';
+    sel.value = findPlayer(want) ? want : (sel.options.length ? sel.options[0].value : '');
+    var id = sel.value;
+
+    var others = state.players.filter(function (p) { return p.id !== id; }).sort(byName)
+      .map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.status === 'out' ? ' (out)' : '') + '</option>'; })
+      .join('');
+    var pick = '<option value="">— pick a player —</option>' + others;
+    var tAdd = $('#pp-target-add'), hAdd = $('#pp-hunter-add');
+    if (tAdd) { var tv = tAdd.value; tAdd.innerHTML = pick; if (tv) tAdd.value = tv; }
+    if (hAdd) { var hv = hAdd.value; hAdd.innerHTML = pick; if (hv) hAdd.value = hv; }
+
+    var noteEl = $('#pp-note');
+    if (noteEl) {
+      noteEl.disabled = !id;
+      if (document.activeElement !== noteEl) noteEl.value = id ? noteFor(id) : '';
+    }
+
+    var tg = id ? sortHunts(huntsFrom(id), 'target') : [];
+    var hu = id ? sortHunts(huntsTo(id), 'hunter') : [];
+    var tl = $('#pp-targets'), hl = $('#pp-hunters');
+    if (tl) tl.innerHTML = !id ? emptyRow('Pick a player first.')
+      : tg.length ? tg.map(function (h) { return edgeRow(h, h.target); }).join('')
+      : emptyRow('No possible targets yet.');
+    if (hl) hl.innerHTML = !id ? emptyRow('Pick a player first.')
+      : hu.length ? hu.map(function (h) { return edgeRow(h, h.hunter); }).join('')
+      : emptyRow('No possible hunters yet.');
+    var tc = $('#pp-target-count'), hc = $('#pp-hunter-count');
+    if (tc) tc.textContent = tg.length ? tg.length + (tg.length === 1 ? ' candidate' : ' candidates') : '';
+    if (hc) hc.textContent = hu.length ? hu.length + (hu.length === 1 ? ' candidate' : ' candidates') : '';
+  }
+
+  /* every candidate the victim's target set opens up, level by level */
+  function inheritLevels(killer, victim, maxDepth) {
+    var levels = [], seen = {};
+    seen[victim] = 1; seen[killer] = 1;
+    var frontier = huntsFrom(victim).map(function (h) { return { id: h.target, trust: h.trust || 'likely' }; });
+    var d = 0;
+    while (frontier.length && d < maxDepth) {
+      d++;
+      var items = [];
+      frontier.forEach(function (it) {
+        if (seen[it.id]) return;
+        seen[it.id] = 1;
+        items.push(it);
+      });
+      if (!items.length) break;
+      levels.push({ d: d, items: items });
+      var nxt = [];
+      items.forEach(function (it) {
+        huntsFrom(it.id).forEach(function (h) { nxt.push({ id: h.target, trust: h.trust || 'likely' }); });
+      });
+      frontier = nxt;
+    }
+    return levels;
+  }
+
   function runPrediction() {
     var killer = $('#pred-killer').value, victim = $('#pred-victim').value;
     var out = $('#pred-out');
     var step = function (cls, text) {
-      return '<li class="item list-log-item ' + cls + '"><div class="item-body"><div class="item-sub think-step">' + esc(text) + '</div></div></li>';
+      return '<li class="item list-log-item ' + cls + '"><div class="item-body"><div class="item-sub think-step">' + text + '</div></div></li>';
     };
-    if (!killer || !victim) { out.innerHTML = step('', 'Pick who is eliminating whom.'); return; }
-    if (killer === victim) { out.innerHTML = step('', 'A player cannot eliminate themselves.'); return; }
+    var plain = function (cls, text) { return step(cls, esc(text)); };
+    if (!killer || !victim) { out.innerHTML = plain('', 'Pick who is eliminating whom.'); return; }
+    if (killer === victim) { out.innerHTML = plain('', 'A player cannot eliminate themselves.'); return; }
     var me = meId();
-    var html = step('is-start', pname(killer) + ' eliminates ' + pname(victim) + '.');
-    var victimTarget = targetOf(victim);
-    if (!victimTarget) {
-      html += step('', pname(victim) + ' has no target recorded, so ' + pname(killer) + ' inherits nothing and keeps their own target.');
+    var html = plain('is-start', pname(killer) + ' eliminates ' + pname(victim) + '.');
+    var levels = inheritLevels(killer, victim, 3);
+    if (!levels.length) {
+      html += plain('', pname(victim) + ' has no target recorded, so ' + pname(killer) + ' inherits nothing and keeps their own target.');
       out.innerHTML = html; return;
     }
-    var cur = killer, next = victimTarget, seen = {}, n = 0, hits = false;
-    while (next && n < 8) {
-      n++;
-      seen[next] = 1;
-      if (next === killer) {
-        if (killer === me) hits = true;
-        html += step(killer === me ? 'is-danger' : '', 'The chain loops back to ' + pname(killer) + (killer === me ? ', who is you.' : ', who started it, so it goes round from there.'));
-        break;
-      }
-      var isMe = next === me;
-      if (isMe) hits = true;
-      html += step(isMe ? 'is-danger' : '', pname(killer) + ' inherits ' + pname(next) + ' as their target.' + (isMe ? ' That is you.' : ''));
-      if (isMe) break;
-      var nn = targetOf(next);
-      if (!nn) { html += step('', pname(next) + ' has no target recorded, so the chain stops there.'); break; }
-      if (seen[nn]) { html += step('', 'It loops back to ' + pname(nn) + ', so it would go round from there.'); break; }
-      next = nn;
-    }
-    if (!hits) html += step('', 'Followed all the way through, the chain never points at you.');
+    var reaches = 0;
+    levels.forEach(function (lv) {
+      var label = lv.d === 1
+        ? pname(killer) + ' takes over ' + pname(victim) + "'s target"
+        : lv.d === 2
+          ? 'If whoever that is gets eliminated in turn, they take over'
+          : 'Another elimination after that would take over';
+      var hasMe = lv.items.some(function (it) { return it.id === me; });
+      if (hasMe && !reaches) reaches = lv.d;
+      var list = lv.items.map(function (it) {
+        return esc(pname(it.id)) + ' <span class="pill ' + esc(it.trust) + '">' + esc(trustLabel(it.trust)) + '</span>';
+      }).join(', ');
+      html += step(hasMe ? 'is-danger' : '', label + ': ' + list + '.' + (hasMe ? ' That is you.' : ''));
+    });
+    if (!reaches) html += plain('', 'Followed all the way through, none of those chains points at you.');
     out.innerHTML = html;
+  }
+
+  function setThinkingFull(on) {
+    document.body.classList.toggle('thinking-full', on);
+    var b = $('#btn-think-full');
+    if (b) {
+      b.textContent = on ? 'Back to the map' : 'Full screen';
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    renderWeb();
   }
 
   function wireThinking() {
@@ -830,46 +983,92 @@
       state.thinking.meId = e.target.value;
       save(); renderThinking();
     });
+
     $('#hunt-form').addEventListener('submit', function (e) {
       e.preventDefault();
       var hunter = $('#hunt-hunter').value, target = $('#hunt-target').value;
       if (!hunter || !target) { toast('Pick a hunter and a target'); return; }
       if (hunter === target) { toast('A player cannot hunt themselves'); return; }
-      var existing = huntFor(hunter);
-      var payload = {
-        target: target, source: $('#hunt-source').value || 'me',
-        trust: $('#hunt-trust').value || 'likely', intel: $('#hunt-intel').value.trim()
-      };
-      if (existing) {
-        Object.assign(existing, payload);
-        toast('Assignment updated');
-      } else {
-        state.hunts.push(Object.assign({ id: uid(), hunter: hunter }, payload));
-        toast('Assignment added');
-      }
+      var had = state.hunts.some(function (h) { return h.hunter === hunter && h.target === target; });
+      addEdge(hunter, target, $('#hunt-trust').value || 'likely', $('#hunt-source').value || 'me', $('#hunt-intel').value.trim());
       $('#hunt-intel').value = '';
       save(); renderThinking();
+      toast(had ? 'Assignment updated' : 'Assignment added');
     });
-    $('#hunt-list').addEventListener('click', function (e) {
-      var del = e.target.closest('[data-del-hunt]');
-      if (del) {
-        state.hunts = state.hunts.filter(function (h) { return h.id !== del.getAttribute('data-del-hunt'); });
-        save(); renderThinking(); return;
-      }
-      var row = e.target.closest('[data-hunt]');
-      if (row) {
-        var h = huntFor(row.getAttribute('data-hunt')) ||
-          state.hunts.filter(function (x) { return x.id === row.getAttribute('data-hunt'); })[0];
-        if (h) {
-          $('#hunt-hunter').value = h.hunter;
-          $('#hunt-target').value = h.target;
-          $('#hunt-source').value = h.source || 'me';
-          $('#hunt-trust').value = h.trust || 'likely';
-          $('#hunt-intel').value = h.intel || '';
-          $('#hunt-intel').focus();
+
+    /* one handler for the assignment list and both candidate lists */
+    function bindList(el) {
+      if (!el) return;
+      el.addEventListener('click', function (e) {
+        var cyc = e.target.closest('[data-hunt-trust]');
+        if (cyc) {
+          var edge = state.hunts.filter(function (h) { return h.id === cyc.getAttribute('data-hunt-trust'); })[0];
+          if (edge) {
+            var order = ['sure', 'likely', 'guess'];
+            var i = order.indexOf(edge.trust || 'likely');
+            edge.trust = order[(i + 1) % 3];
+            save(); renderThinking();
+          }
+          return;
         }
-      }
+        var del = e.target.closest('[data-del-hunt]');
+        if (del) {
+          state.hunts = state.hunts.filter(function (h) { return h.id !== del.getAttribute('data-del-hunt'); });
+          save(); renderThinking(); return;
+        }
+      });
+    }
+    bindList($('#hunt-list'));
+    bindList($('#pp-targets'));
+    bindList($('#pp-hunters'));
+
+    $('#hunt-list').addEventListener('click', function (e) {
+      if (e.target.closest('[data-hunt-trust]') || e.target.closest('[data-del-hunt]')) return;
+      var row = e.target.closest('[data-hunt]');
+      if (!row) return;
+      var h = state.hunts.filter(function (x) { return x.id === row.getAttribute('data-hunt'); })[0];
+      if (!h) return;
+      $('#hunt-hunter').value = h.hunter;
+      $('#hunt-target').value = h.target;
+      $('#hunt-source').value = h.source || 'me';
+      $('#hunt-trust').value = h.trust || 'likely';
+      $('#hunt-intel').value = h.intel || '';
+      $('#hunt-intel').focus();
     });
+
+    $('#pp-player').addEventListener('change', function () { renderPlayerPanel(); });
+    $('#pp-note').addEventListener('input', function (e) {
+      var id = $('#pp-player').value;
+      if (!id) return;
+      state.playerNotes = state.playerNotes || {};
+      var v = e.target.value;
+      if (v.trim()) state.playerNotes[id] = v; else delete state.playerNotes[id];
+      save();
+    });
+    $('#pp-target-btn').addEventListener('click', function () {
+      var id = $('#pp-player').value, t = $('#pp-target-add').value;
+      if (!id) { toast('Pick a player first'); return; }
+      if (!t) { toast('Pick who they might be hunting'); return; }
+      addEdge(id, t, $('#pp-target-trust').value || 'likely', 'me', '');
+      $('#pp-target-add').value = '';
+      save(); renderThinking(); toast('Candidate target added');
+    });
+    $('#pp-hunter-btn').addEventListener('click', function () {
+      var id = $('#pp-player').value, h = $('#pp-hunter-add').value;
+      if (!id) { toast('Pick a player first'); return; }
+      if (!h) { toast('Pick who might be hunting them'); return; }
+      addEdge(h, id, $('#pp-hunter-trust').value || 'likely', 'me', '');
+      $('#pp-hunter-add').value = '';
+      save(); renderThinking(); toast('Candidate hunter added');
+    });
+
+    $('#btn-think-full').addEventListener('click', function () {
+      setThinkingFull(!document.body.classList.contains('thinking-full'));
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && document.body.classList.contains('thinking-full')) setThinkingFull(false);
+    });
+
     $('#pred-run').addEventListener('click', runPrediction);
     $('#web-focus').addEventListener('change', renderWeb);
   }
@@ -940,13 +1139,31 @@
         var src = (!h.source || h.source === 'me') ? 'from the game' : 'told by ' + pname(h.source);
         L2.push('  - ' + pname(h.hunter) + ' → ' + pname(h.target) + ' (' + src + ', ' + (h.trust || 'likely') + ')' + (h.intel ? '. ' + h.intel : ''));
       });
+      L2.push('');
+      L2.push('CANDIDATES BY PLAYER:');
+      var withEdges = state.players.filter(function (p) { return huntsFrom(p.id).length || huntsTo(p.id).length; })
+        .sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+      if (!withEdges.length) L2.push('  (none)');
+      withEdges.forEach(function (p) {
+        var tg = sortHunts(huntsFrom(p.id), 'target').map(function (h) { return pname(h.target) + ' (' + (h.trust || 'likely') + ')'; });
+        var hu = sortHunts(huntsTo(p.id), 'hunter').map(function (h) { return pname(h.hunter) + ' (' + (h.trust || 'likely') + ')'; });
+        L2.push('  - ' + p.name + ' — targets: ' + (tg.length ? tg.join(', ') : 'none') +
+          ' · hunters: ' + (hu.length ? hu.join(', ') : 'none'));
+      });
       if (meId()) {
         var r = riskSummary();
-        var nm = function (arr) { return arr.map(function (x) { return x.p.name; }).join(', '); };
+        var nm = function (arr) { return arr.map(function (x) { return pname(x.id) + ' (' + (x.trust || 'likely') + ')'; }).join(', '); };
         L2.push('POINTED AT ME: ' + (r.now.length ? nm(r.now) : 'nobody'));
         if (r.one.length) L2.push('AFTER ONE ELIMINATION: ' + nm(r.one));
         if (r.two.length) L2.push('AFTER TWO ELIMINATIONS: ' + nm(r.two));
       }
+    }
+    var noted = state.players.filter(function (p) { return noteFor(p.id); })
+      .sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
+    if (noted.length) {
+      L2.push('');
+      L2.push('MY NOTES ON PLAYERS:');
+      noted.forEach(function (p) { L2.push('  - ' + p.name + ': ' + noteFor(p.id).replace(/\s+/g, ' ')); });
     }
     if (g.rules) { L2.push(''); L2.push('RULES: ' + g.rules); }
     return L2.join('\n');
@@ -993,6 +1210,13 @@
       if (!window.confirm('Replace everything on this board with the file? This cannot be undone.')) return;
       state = Object.assign(blankState(), parsed);
       if (!Array.isArray(state.hunts)) state.hunts = [];
+      state.hunts = state.hunts.filter(function (h) { return h && typeof h === 'object'; }).map(function (h) {
+        return {
+          id: h.id || uid(), hunter: String(h.hunter || ''), target: String(h.target || ''),
+          source: String(h.source || 'me'), trust: String(h.trust || 'likely'), intel: String(h.intel || '')
+        };
+      });
+      if (!state.playerNotes || typeof state.playerNotes !== 'object' || Array.isArray(state.playerNotes)) state.playerNotes = {};
       state.thinking = Object.assign({ meId: '' }, state.thinking || {});
       save(); renderAll();
       if (typeof state.view.lat === 'number') map.setView([state.view.lat, state.view.lng], state.view.zoom || 11);
@@ -1059,6 +1283,7 @@
         panel.classList.add('is-active');
         panel.hidden = false;
         document.body.classList.toggle('is-thinking', tab.dataset.tab === 'thinking');
+        if (tab.dataset.tab !== 'thinking' && document.body.classList.contains('thinking-full')) setThinkingFull(false);
         var scroller = $('.sidebar-body');
         if (scroller) scroller.scrollTop = 0;
       });
