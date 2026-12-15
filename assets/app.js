@@ -931,6 +931,20 @@
       });
     });
 
+    // The sync URL lives in state.sync, not in game, so it needs its own handler.
+    $('#setup-sync').addEventListener('input', function (e) {
+      state.sync.url = e.target.value.trim();
+      persist();
+      if (!state.sync.url) {
+        state.sync.status = '';
+        persist();
+        syncNote('Local only \u2014 nothing leaves this device.');
+        return;
+      }
+      syncNote('On \u2014 changes are posted to your endpoint', 'ok');
+      scheduleSync();
+    });
+
     $('#btn-demo').addEventListener('click', function () {      if (state.players.length && !window.confirm('Replace the current board with example data?')) return;
       loadDemo();
     });
