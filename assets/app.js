@@ -132,7 +132,8 @@
     }
     syncNote('Sending…');
     var body = JSON.stringify(state);
-    fetch(url, {
+    var key = storedKey();
+    fetch(key ? withKey(url, key) : url, {
       method: 'POST',
       // text/plain keeps this a simple cross-origin request. A JSON content type
       // triggers a preflight that plain web-app endpoints (Google Apps Script,
@@ -141,6 +142,17 @@
       body: body
     }).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.text();
+    }).then(function (text) {
+      var answer = null;
+      try { answer = JSON.parse(String(text || '')); } catch (e) { answer = null; }
+      if (answer && (answer.ok === false || answer.error || answer.authorized === false)) {
+        state.sync.status = 'refused';
+        persist();
+        syncNote('The sheet refused that save (' + (answer.error ? String(answer.error) : 'the key was not accepted') +
+          '). Nothing was written there, so check the key.', 'warn');
+        return;
+      }
       state.sync.status = 'ok';
       state.sync.lastAt = new Date().toISOString();
       persist();
@@ -149,6 +161,163 @@
       state.sync.status = 'error';
       syncNote('Could not send: ' + err.message, 'warn');
     });
+  }
+
+  /* ---------------- the lock: the sheet holds the board, the key opens it ---------------- */
+
+  var KEY_STORE = 'senior-assassin:key:v1';
+  var KEY_PARAM = 'key';           /* the sheet reads the key from this query parameter */
+
+  function storedKey() {
+    try { return window.localStorage.getItem(KEY_STORE) || ''; } catch (e) { return lockMemoryKey; }
+  }
+  function setStoredKey(k) {
+    lockMemoryKey = k || '';
+    try { if (k) window.localStorage.setItem(KEY_STORE, k); else window.localStorage.removeItem(KEY_STORE); } catch (e) {}
+  }
+  var lockMemoryKey = '';
+
+  function withKey(url, key) {
+    var u = String(url || '');
+    return u + (u.indexOf('?') >= 0 ? '&' : '?') + KEY_PARAM + '=' + encodeURIComponent(key);
+  }
+
+  function lockMsg(text, cls) {
+    var el = $('#lock-msg');
+    if (!el) return;
+    el.hidden = !text;
+    el.textContent = text || '';
+    el.className = 'lock-msg' + (cls ? ' ' + cls : '');
+  }
+
+  function showLock(text, cls, offerLocal) {
+    var el = $('#lock');
+    if (!el) return;
+    document.body.classList.add('is-locked');
+    el.hidden = false;
+    var urlEl = $('#lock-url');
+    if (!urlEl.value) urlEl.value = (state.sync && state.sync.url) || '';
+    $('#lock-key').value = '';
+    $('#lock-forget').hidden = !storedKey();
+    var hasLocal = !!(state.players.length || state.zones.length);
+    var noEndpoint = !((state.sync && state.sync.url) || urlEl.value);
+    $('#lock-local').hidden = !(hasLocal && (offerLocal || noEndpoint));
+    lockMsg(text || '', cls || '');
+    $('#lock-go').disabled = false;
+    setTimeout(function () { $('#lock-key').focus(); }, 60);
+  }
+
+  /* locking on purpose also drops the remembered key, so opening the app asks again */
+  function lockNow() {
+    setStoredKey('');
+    showLock('', '', false);
+  }
+
+  function hideLock() {
+    document.body.classList.remove('is-locked');
+    var el = $('#lock');
+    if (el) el.hidden = true;
+  }
+
+  /* GET the sheet with the key. It answers with the board, refuses the key, or says it has no board yet. */
+  function loadFromSheet(url, key) {
+    return fetch(withKey(url, key) + '&_=' + Date.now(), { method: 'GET', cache: 'no-store' })
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.text();
+      })
+      .then(function (text) {
+        var raw = String(text || '').trim();
+        var data = null;
+        try { data = JSON.parse(raw); } catch (e) { data = null; }
+        if (data && typeof data === 'object') {
+          if (data.ok === false || data.error || data.authorized === false || data.denied) {
+            var err = new Error(data.error ? String(data.error) : 'wrong key');
+            err.wrongKey = true;
+            throw err;
+          }
+          if (Array.isArray(data.players)) return { board: data, empty: false };
+          throw new Error('the endpoint sent something that is not a board');
+        }
+        if (/no board posted yet/i.test(raw)) return { board: null, empty: true };
+        if (/^ready$/i.test(raw)) {
+          var err2 = new Error('the sheet wanted a key');
+          err2.wrongKey = true;
+          throw err2;
+        }
+        throw new Error('the endpoint did not send a board');
+      });
+  }
+
+  /* a loaded answer becomes the board on this device. An empty sheet keeps what is here
+     and sends it up, so a first unlock can never wipe a board he already has. */
+  function applyLoaded(result, url) {
+    var hadLocal = !!(state.players.length || state.zones.length);
+    if (result.empty && hadLocal) {
+      state.sync = Object.assign({}, state.sync, { url: url, status: 'ok', lastAt: new Date().toISOString() });
+      persist(); renderAll(); hideLock();
+      scheduleSync();
+      syncNote('The sheet had no board yet, so the copy on this device was sent up.', 'ok');
+      toast('Unlocked — this device\u2019s board was sent to the sheet');
+      return;
+    }
+    state = result.empty ? normalizeState(blankState()) : normalizeState(result.board);
+    state.sync = Object.assign({}, state.sync, { url: url, status: 'ok', lastAt: new Date().toISOString() });
+    persist(); renderAll();
+    if (typeof state.view.lat === 'number' && map) map.setView([state.view.lat, state.view.lng], state.view.zoom || 11);
+    hideLock();
+    if (result.empty) {
+      syncNote('The sheet has no board yet. Everything you add from now on is saved there.', 'ok');
+      toast('Unlocked — the sheet is empty, so this is a fresh board');
+    } else {
+      syncNote('Loaded from the sheet at ' + new Date().toLocaleTimeString(), 'ok');
+      toast('Board loaded from the sheet');
+    }
+  }
+
+  function unlock() {
+    var url = ($('#lock-url').value || '').trim();
+    var key = $('#lock-key').value;
+    if (!/^https?:\/\//i.test(url)) { lockMsg('Enter the sheet endpoint first.', 'is-bad'); return; }
+    if (!key) { lockMsg('Enter your key.', 'is-bad'); return; }
+    lockMsg('Unlocking…', '');
+    $('#lock-go').disabled = true;
+    loadFromSheet(url, key).then(function (result) {
+      setStoredKey(key);
+      applyLoaded(result, url);
+      $('#lock-go').disabled = false;
+    }).catch(function (err) {
+      $('#lock-go').disabled = false;
+      if (err && err.wrongKey) {
+        setStoredKey('');
+        lockMsg('Wrong password. The sheet refused it, so no board was loaded.', 'is-bad');
+        $('#lock-local').hidden = true;
+      } else {
+        lockMsg('Could not load the board: ' + (err && err.message ? err.message : 'the endpoint did not answer') +
+          '. You can try again, or open the copy saved on this device.', 'is-bad');
+        $('#lock-local').hidden = !(state.players.length || state.zones.length);
+      }
+      $('#lock-forget').hidden = !storedKey();
+      $('#lock-key').select();
+    });
+  }
+
+  function useLocalCopy() {
+    var url = ($('#lock-url').value || '').trim();
+    if (url && (!state.sync || !state.sync.url)) {
+      state.sync = Object.assign({}, state.sync, { url: url });
+      persist();
+    }
+    hideLock();
+    toast('Showing the copy saved on this device — it may be out of date');
+  }
+
+  function forgetDevice() {
+    setStoredKey('');
+    $('#lock-forget').hidden = true;
+    lockMsg('Key forgotten on this device. The board and the endpoint stay.', '');
+    $('#lock-key').value = '';
+    $('#lock-key').focus();
   }
 
   /* ---------------- helpers ---------------- */
@@ -543,7 +712,9 @@
     if (syncConfigured()) {
       syncNote(state.sync.status === 'error'
         ? 'Last send failed — check the URL'
-        : 'On — changes are posted to your endpoint', state.sync.status === 'error' ? 'warn' : 'ok');
+        : state.sync.status === 'refused'
+          ? 'The sheet refused the last save — check the key'
+          : 'On — changes are posted to your endpoint', (state.sync.status === 'error' || state.sync.status === 'refused') ? 'warn' : 'ok');
     } else {
       syncNote('Local only — nothing leaves this device.');
     }
@@ -1502,6 +1673,15 @@
       scheduleSync();
     });
 
+    $('#btn-lock').addEventListener('click', lockNow);
+    $('#btn-lock-now').addEventListener('click', lockNow);
+    $('#btn-forget').addEventListener('click', function () { setStoredKey(''); toast('Key forgotten on this device'); });
+    $('#lock-go').addEventListener('click', unlock);
+    $('#lock-key').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); unlock(); } });
+    $('#lock-url').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('#lock-key').focus(); } });
+    $('#lock-local').addEventListener('click', useLocalCopy);
+    $('#lock-forget').addEventListener('click', forgetDevice);
+
     $('#btn-demo').addEventListener('click', function () {      if (state.players.length && !window.confirm('Replace the current board with example data?')) return;
       loadDemo();
     });
@@ -1554,6 +1734,26 @@
     initMap();
     wire();
     renderAll();
+    var savedKey = storedKey();
+    if (savedKey && state.sync && state.sync.url) {
+      showLock('Unlocking…', '');
+      $('#lock-key').value = savedKey;
+      var bootUrl = state.sync.url;
+      loadFromSheet(bootUrl, savedKey).then(function (result) {
+        applyLoaded(result, bootUrl);
+      }).catch(function (err) {
+        $('#lock-key').value = '';
+        if (err && err.wrongKey) {
+          setStoredKey('');
+          showLock('Wrong password. The sheet refused it, so no board was loaded.', 'is-bad');
+        } else {
+          showLock('Could not load the board: ' + (err && err.message ? err.message : 'the endpoint did not answer') +
+            '. You can try again, or open the copy saved on this device.', 'is-bad', true);
+        }
+      });
+    } else {
+      showLock('');
+    }
     if (typeof state.view.lat === 'number') map.setView([state.view.lat, state.view.lng], state.view.zoom || 11);
     if (!state.players.length && !state.zones.length) $('#map-empty').hidden = false;
     // keyboard hints in tooltips

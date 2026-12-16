@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="assets/vendor/leaflet.css"/>
-<link rel="stylesheet" href="assets/styles.css?v=14"/>
+<link rel="stylesheet" href="assets/styles.css?v=15"/>
 </head>
 <body>
 
@@ -43,9 +43,34 @@
     <button class="btn btn-primary" id="btn-copy" type="button">Copy summary</button>
     <button class="btn" id="btn-export" type="button">Export</button>
     <button class="btn" id="btn-import" type="button">Import</button>
+    <button class="btn" id="btn-lock" type="button">Lock</button>
     <input type="file" id="import-file" accept="application/json,.json" hidden/>
   </div>
 </header>
+
+<div class="lock" id="lock" hidden>
+  <div class="lock-card">
+    <div class="lock-head">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <h2 id="lock-title">Senior Assassin</h2>
+        <p class="lock-sub">Your board lives in the sheet. Unlock it to load.</p>
+      </div>
+    </div>
+    <label>Sheet endpoint
+      <input type="url" id="lock-url" placeholder="https://…  the web app URL of your sheet" autocomplete="off" spellcheck="false"/>
+    </label>
+    <label>Key
+      <input type="password" id="lock-key" placeholder="Your key" autocomplete="current-password"/>
+    </label>
+    <button class="btn btn-primary lock-go" id="lock-go" type="button">Unlock</button>
+    <p class="lock-msg" id="lock-msg" hidden></p>
+    <div class="lock-alt">
+      <button class="btn btn-sm" id="lock-local" type="button" hidden>Use the copy on this device</button>
+      <button class="btn btn-sm" id="lock-forget" type="button" hidden>Forget this device</button>
+    </div>
+  </div>
+</div>
 
 <main class="layout">
   <aside class="sidebar" id="sidebar">
@@ -349,6 +374,11 @@
           <button class="btn btn-sm" id="btn-demo" type="button">Load example data</button>
           <button class="btn btn-sm btn-danger" id="btn-reset" type="button">Clear everything</button>
         </div>
+        <div class="danger">
+          <button class="btn btn-sm" id="btn-lock-now" type="button">Lock now</button>
+          <button class="btn btn-sm" id="btn-forget" type="button">Forget the key on this device</button>
+        </div>
+        <p class="hint">Locking keeps the board on this device but hides it until the key is entered again. Forgetting removes the saved key only; the board and the endpoint stay.</p>
 
 
         <p class="hint">Everything lives in this browser on this device. Export a JSON file to back it up or move it to another machine.</p>
@@ -444,6 +474,6 @@
 </main>
 
 <script src="assets/vendor/leaflet.js"></script>
-<script src="assets/app.js?v=14"></script>
+<script src="assets/app.js?v=15"></script>
 </body>
 </html>
