@@ -1300,49 +1300,58 @@
     var me = meId();
     var x = findPlayer(id);
     var g = gapData(res, id);
-    var isMe = id && id === me;
+    var isMe = !!id && id === me;
     var name = x ? x.name : 'them';
+    var them = isMe ? 'you' : name;
 
-    /* what is already known, said plainly */
-    var knownHunters = (g.knownOf[id] || []).map(function (h) {
-      return '<div class="think-line"><b>' + esc(h.id === me ? 'You' : pname(h.id)) + '</b> ' +
-        (h.id === me ? 'are' : 'is') + ' hunting ' + esc(isMe ? 'you' : name) +
-        ' <span class="pill ' + esc(h.trust || 'likely') + '">' + esc(trustLabel(h.trust)) + '</span>' +
-        (h.inherited ? ' <span class="think-note">inherited after eliminating ' + esc(pname(h.viaVictim)) + '</span>' : '') +
-        '</div>';
-    }).join('');
-    var hk = $('#gap-hunter-known');
-    if (hk) hk.innerHTML = knownHunters || '<div class="think-line think-note">Nobody is recorded as hunting ' +
-      esc(isMe ? 'you' : name) + ' yet.</div>';
+    var hHead = $('#gap-hunter-head'), tHead = $('#gap-target-head');
+    var hk = $('#gap-hunter-known'), tk = $('#gap-target-known');
+    var hl = $('#gap-hunters'), tl = $('#gap-targets');
+    var hcEl = $('#gap-hunter-count'), tcEl = $('#gap-target-count');
 
-    var t = g.res.byId[id] || { id: '' };
-    var knownTarget = t.id
-      ? '<div class="think-line"><b>' + esc(isMe ? 'You' : name) + '</b> ' + (isMe ? 'are' : 'is') + ' hunting <b>' +
-        esc(t.id === me ? 'you' : pname(t.id)) + '</b> <span class="pill ' + esc(t.trust || 'likely') + '">' +
-        esc(trustLabel(t.trust)) + '</span>' +
-        (t.inherited ? ' <span class="think-note">inherited after eliminating ' + esc(pname(t.viaVictim)) + '</span>' : '') +
-        '</div>'
-      : '<div class="think-line think-note">Nothing recorded yet about who ' + esc(isMe ? 'you are' : name + ' is') + ' hunting.</div>';
-    var tk = $('#gap-target-known');
-    if (tk) tk.innerHTML = knownTarget;
-
-    /* the candidates, from the gaps only */
-    var hl = $('#gap-hunters');
-    if (hl) {
-      hl.innerHTML = g.noTarget.length
-        ? g.noTarget.map(function (p) { return gapRow(p, 'No target recorded for them, so it could be ' + (isMe ? 'you' : name) + '.'); }).join('')
+    /* the hunter side: one name when it is known, the pool of unknowns when it is not */
+    var hunters = g.knownOf[id] || [];
+    if (hunters.length) {
+      if (hHead) hHead.innerHTML = 'Who is hunting ' + esc(them) + ' <span class="pill zone">known</span>';
+      if (hcEl) hcEl.textContent = hunters.length === 1 ? '1 name' : hunters.length + ' names';
+      if (hk) hk.innerHTML = hunters.map(function (h) {
+        return '<div class="think-line"><b>' + esc(h.id === me ? 'You' : pname(h.id)) + '</b> ' +
+          (h.id === me ? 'are' : 'is') + ' hunting ' + esc(them) +
+          ' <span class="pill ' + esc(h.trust || 'likely') + '">' + esc(trustLabel(h.trust)) + '</span>' +
+          (h.inherited ? ' <span class="think-note">inherited after eliminating ' + esc(pname(h.viaVictim)) + '</span>' : '') +
+          '</div>';
+      }).join('');
+      if (hl) hl.innerHTML = '';
+    } else {
+      if (hHead) hHead.innerHTML = 'Who could be hunting ' + esc(them) + ' <span class="pill guess">not known</span>';
+      if (hcEl) hcEl.textContent = g.noTarget.length + (g.noTarget.length === 1 ? ' candidate' : ' candidates');
+      if (hk) hk.innerHTML = '<div class="think-line think-note">Nobody is recorded as hunting ' + esc(them) +
+        ', so it could be anyone whose own target is still unknown. That pool is below.</div>';
+      if (hl) hl.innerHTML = g.noTarget.length
+        ? g.noTarget.map(function (p) { return gapRow(p, 'No target recorded for them.'); }).join('')
         : emptyRow('Every other living player has a target recorded, so there is nobody left to guess.');
     }
-    var tl = $('#gap-targets');
-    if (tl) {
-      tl.innerHTML = g.noHunter.length
-        ? g.noHunter.map(function (p) { return gapRow(p, 'Nobody is recorded as hunting them, so it could be ' + (isMe ? 'you' : name) + '.'); }).join('')
+
+    /* the target side: the one target when it is known, the pool of unknowns when it is not */
+    var t = g.res.byId[id] || { id: '' };
+    if (t.id) {
+      if (tHead) tHead.innerHTML = 'Who ' + (isMe ? 'you are' : esc(name) + ' is') + ' hunting <span class="pill zone">known</span>';
+      if (tcEl) tcEl.textContent = '1 name';
+      if (tk) tk.innerHTML = '<div class="think-line"><b>' + esc(isMe ? 'You' : name) + '</b> ' + (isMe ? 'are' : 'is') +
+        ' hunting <b>' + esc(t.id === me ? 'you' : pname(t.id)) + '</b>' +
+        ' <span class="pill ' + esc(t.trust || 'likely') + '">' + esc(trustLabel(t.trust)) + '</span>' +
+        (t.inherited ? ' <span class="think-note">inherited after eliminating ' + esc(pname(t.viaVictim)) + '</span>' : '') +
+        '</div>';
+      if (tl) tl.innerHTML = '';
+    } else {
+      if (tHead) tHead.innerHTML = 'Who ' + (isMe ? 'you' : esc(name)) + ' could be hunting <span class="pill guess">not known</span>';
+      if (tcEl) tcEl.textContent = g.noHunter.length + (g.noHunter.length === 1 ? ' candidate' : ' candidates');
+      if (tk) tk.innerHTML = '<div class="think-line think-note">Nothing recorded yet about who ' +
+        (isMe ? 'you are' : esc(name) + ' is') + ' hunting, so it could be anyone with no known hunter. That pool is below.</div>';
+      if (tl) tl.innerHTML = g.noHunter.length
+        ? g.noHunter.map(function (p) { return gapRow(p, 'Nobody is recorded as hunting them.'); }).join('')
         : emptyRow('Everyone still in the round has a known hunter, so there is nobody left to guess.');
     }
-
-    var hcEl = $('#gap-hunter-count'), tcEl = $('#gap-target-count');
-    if (hcEl) hcEl.textContent = g.noTarget.length + (g.noTarget.length === 1 ? ' candidate' : ' candidates');
-    if (tcEl) tcEl.textContent = g.noHunter.length + (g.noHunter.length === 1 ? ' candidate' : ' candidates');
 
     var noteEl = $('#gap-note');
     if (noteEl) {
@@ -1354,7 +1363,7 @@
       } else {
         bits.push('No living players on the board yet.');
       }
-      bits.push('Candidates only: nothing here is a fact until you record it.');
+      bits.push('Candidates are names that could fit, not facts, until you record one.');
       noteEl.innerHTML = bits.join(' ');
     }
   }
