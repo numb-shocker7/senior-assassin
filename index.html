@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="assets/vendor/leaflet.css"/>
-<link rel="stylesheet" href="assets/styles.css?v=17"/>
+<link rel="stylesheet" href="assets/styles.css?v=18"/>
 </head>
 <body>
 
@@ -197,6 +197,23 @@
             </label>
 
             <div class="think-box" id="risk-box"></div>
+
+            <div class="panel-head think-head"><h2>Possible hunters and targets</h2></div>
+            <p class="hint">Pick a player. This reads the gaps: who could be hunting them, and who they could be hunting, from the players whose target or their own hunter is still unrecorded. Anything already known is stated as fact at the top of each list; the names under it are candidates, not facts.</p>
+            <label class="web-focus">Player
+              <select id="gap-player"></select>
+            </label>
+            <div class="pp-block">
+              <div class="pp-head">Who could be hunting them <span class="pp-count" id="gap-hunter-count"></span></div>
+              <div class="gap-known" id="gap-hunter-known"></div>
+              <ul class="list" id="gap-hunters"></ul>
+            </div>
+            <div class="pp-block">
+              <div class="pp-head">Who they could be hunting <span class="pp-count" id="gap-target-count"></span></div>
+              <div class="gap-known" id="gap-target-known"></div>
+              <ul class="list" id="gap-targets"></ul>
+            </div>
+            <p class="hint" id="gap-note"></p>
           </div>
 
           <div class="think-col">
@@ -504,6 +521,6 @@
 </main>
 
 <script src="assets/vendor/leaflet.js"></script>
-<script src="assets/app.js?v=17"></script>
+<script src="assets/app.js?v=18"></script>
 </body>
 </html>
