@@ -1045,6 +1045,8 @@
       '<path d="M0,0 L10,5 L0,10 z" fill="#f59e0b"/></marker>' +
       '<marker id="arw-inherit" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
       '<path d="M0,0 L10,5 L0,10 z" fill="#38bdf8"/></marker>' +
+      '<marker id="arw-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
+      '<path d="M0,0 L10,5 L0,10 z" fill="#ff4d5a"/></marker>' +
       '</defs>');
 
     /* only living players draw a line, and it goes to their resolved target */
@@ -1064,6 +1066,34 @@
         ' stroke-opacity="' + op + '"' + (e.trust === 'guess' ? ' stroke-dasharray="5 4"' : '') +
         ' marker-end="url(#' + (e.inherited ? 'arw-inherit' : sure ? 'arw-sure' : 'arw-likely') + ')"/>');
     });
+
+    /* picked player only: red lines to the names that were ruled out, so the elimination is visible.
+       Never in the default view. */
+    if (spot) {
+      var gs = gapData(res, spot);
+      var myT = res.byId[spot] || { id: '' };
+      var spec = [];
+      if (myT.id) {
+        gs.noHunter.forEach(function (p) {
+          if (p.id !== myT.id && p.id !== spot) spec.push({ from: spot, to: p.id });
+        });
+      }
+      var knownH = {};
+      (gs.knownOf[spot] || []).forEach(function (h) { knownH[h.id] = 1; });
+      gs.noTarget.forEach(function (p) {
+        if (!knownH[p.id] && p.id !== spot) spec.push({ from: p.id, to: spot });
+      });
+      spec.forEach(function (e) {
+        var a = pos[e.from], b = pos[e.to];
+        if (!a || !b || e.from === e.to) return;
+        var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        var qx = mx + (C - mx) * 0.18, qy = my + (CY - my) * 0.18;
+        out.push('<path class="web-edge is-ruled" d="M' + a.x.toFixed(1) + ',' + a.y.toFixed(1) +
+          ' Q' + qx.toFixed(1) + ',' + qy.toFixed(1) + ' ' + b.x.toFixed(1) + ',' + b.y.toFixed(1) + '"' +
+          ' fill="none" stroke="#ff4d5a" stroke-width="1.3" stroke-opacity="0.45"' +
+          ' stroke-dasharray="3 4" marker-end="url(#arw-red)"/>');
+      });
+    }
 
     list.forEach(function (p) {
       var q = pos[p.id];
