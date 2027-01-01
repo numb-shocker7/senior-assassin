@@ -440,7 +440,7 @@ body.is-thinking .layout{grid-template-columns:620px minmax(0,1fr)}
 .web-wrap{border:1px solid var(--line-soft);background:radial-gradient(circle at 50% 45%,#0f1620 0%,#0b1118 70%);
   border-radius:var(--radius-sm);margin:0 0 10px;padding:2px}
 #web{display:block;width:100%;height:auto}
-.web-node{cursor:default}
+.web-node{cursor:pointer}
 .web-label{font-size:10px;font-weight:600;letter-spacing:.01em}
 .web-focus{display:flex;flex-direction:column;gap:6px;font-size:11px;font-weight:600;letter-spacing:.06em;
   text-transform:uppercase;color:var(--muted-2);margin:0 0 14px}
@@ -516,3 +516,9 @@ body.thinking-full .think-head:first-child{margin-top:0}
 .lock-msg.is-ok{color:#7ff0c4}
 .lock-alt{display:flex;flex-wrap:wrap;gap:8px}
 .lock-alt .btn{flex:1 1 auto}
+
+/* ---------- thinking: the gap lookup ---------- */
+.gap-known{display:flex;flex-direction:column;gap:5px;margin:0 0 10px}
+.gap-row{border-style:dashed}
+.gap-row .item-sub{color:var(--muted-2)}
+.pill.you{color:#fde68a;border-color:rgba(251,191,36,.4);background:rgba(251,191,36,.12)}
