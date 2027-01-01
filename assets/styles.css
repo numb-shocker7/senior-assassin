@@ -435,7 +435,7 @@ body.is-thinking .layout{grid-template-columns:620px minmax(0,1fr)}
 .lg-dot.you{background:#3a2f10;border-color:#fbbf24}
 .lg-line{width:18px;height:0;border-top:2px solid;display:inline-block}
 .lg-line.sure{border-color:#34d399}
-.lg-line.likely{border-color:#f59e0b;border-top-style:dashed}
+.lg-line.likely{border-color:#f59e0b}
 .lg-line.inherit{border-color:#38bdf8}
 .web-wrap{border:1px solid var(--line-soft);background:radial-gradient(circle at 50% 45%,#0f1620 0%,#0b1118 70%);
   border-radius:var(--radius-sm);margin:0 0 10px;padding:2px}
