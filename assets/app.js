@@ -1051,7 +1051,7 @@
           ? ' (inherited after eliminating ' + pname(eff.viaVictim) + ')'
           : (eff.trust === 'sure' ? '' : ' (' + trustLabel(eff.trust) + ')'));
       }
-      out.push('<g class="web-node' + (isMe ? ' is-me' : '') + '" opacity="' + op + '">' +
+      out.push('<g class="web-node' + (isMe ? ' is-me' : '') + '" data-player="' + esc(p.id) + '" opacity="' + op + '">' +
         '<title>' + esc(p.name) + (out2 ? ' — eliminated' : ' — in play') + (isMe ? ' (you)' : '') + esc(huntText) +
         (noteFor(p.id) ? ' · note: ' + esc(noteFor(p.id)) : '') + '</title>' +
         '<circle cx="' + q.x.toFixed(1) + '" cy="' + q.y.toFixed(1) + '" r="' + r + '" fill="' + fill +
@@ -1179,6 +1179,7 @@
     }
 
     renderPlayerPanel(res);
+    renderGaps(res);
 
     var k = $('#pred-killer').value, v = $('#pred-victim').value;
     $('#pred-killer').innerHTML = opts;
@@ -1244,6 +1245,118 @@
     var tc = $('#pp-target-count'), hc = $('#pp-hunter-count');
     if (tc) tc.textContent = tg.length ? tg.length + (tg.length === 1 ? ' candidate' : ' candidates') : '';
     if (hc) hc.textContent = hu.length ? hu.length + (hu.length === 1 ? ' candidate' : ' candidates') : '';
+  }
+
+  /* ---------------- the gaps: who could be hunting whom ----------------
+     Every living player has one target in the game, so a name that is not recorded yet is a gap.
+     Who could be hunting X: the living players whose own target is still unknown.
+     Who could X be hunting: the living players whose hunter is still unknown.
+     Anything the board already knows is stated as fact above each list, never guessed at. */
+
+  function gapData(res, id) {
+    res = res || resolveTargets();
+    var living = state.players.filter(function (p) { return p.status === 'alive'; });
+    var knownOf = {};
+    living.forEach(function (p) {
+      var t = res.byId[p.id];
+      if (t && t.id && t.id !== p.id) {
+        (knownOf[t.id] = knownOf[t.id] || []).push({ id: p.id, trust: t.trust, inherited: t.inherited, viaVictim: t.viaVictim });
+      }
+    });
+    var hasTarget = function (p) { var t = res.byId[p.id]; return !!(t && t.id); };
+    var hasHunter = function (p) { return !!(knownOf[p.id] && knownOf[p.id].length); };
+    return {
+      res: res,
+      living: living,
+      knownOf: knownOf,
+      noTarget: living.filter(function (p) { return p.id !== id && !hasTarget(p); }).sort(byName),
+      noHunter: living.filter(function (p) { return p.id !== id && !hasHunter(p); }).sort(byName),
+      unaccountedTargets: living.filter(function (p) { return !hasTarget(p); }).length,
+      unaccountedHunters: living.filter(function (p) { return !hasHunter(p); }).length
+    };
+  }
+
+  function gapRow(p, text) {
+    return '<li class="item gap-row"><div class="item-body">' +
+      '<div class="item-title"><span>' + esc(p.name) + '</span>' +
+      (p.id === meId() ? '<span class="pill you">you</span>' : '') + '</div>' +
+      '<div class="item-sub">' + esc(text) + '</div>' +
+      '</div></li>';
+  }
+
+  function renderGaps(res) {
+    var sel = $('#gap-player');
+    if (!sel) return;
+    res = res || resolveTargets();
+    var want = sel.value || meId() || (state.players[0] && state.players[0].id) || '';
+    sel.innerHTML = state.players.length
+      ? state.players.slice().sort(byName).map(function (p) {
+          return '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.status === 'out' ? ' (out)' : '') +
+            (p.id === meId() ? ' — you' : '') + '</option>';
+        }).join('')
+      : '<option value="">— no players yet —</option>';
+    sel.value = findPlayer(want) ? want : (sel.options.length ? sel.options[0].value : '');
+    var id = sel.value;
+    var me = meId();
+    var x = findPlayer(id);
+    var g = gapData(res, id);
+    var isMe = id && id === me;
+    var name = x ? x.name : 'them';
+
+    /* what is already known, said plainly */
+    var knownHunters = (g.knownOf[id] || []).map(function (h) {
+      return '<div class="think-line"><b>' + esc(h.id === me ? 'You' : pname(h.id)) + '</b> ' +
+        (h.id === me ? 'are' : 'is') + ' hunting ' + esc(isMe ? 'you' : name) +
+        ' <span class="pill ' + esc(h.trust || 'likely') + '">' + esc(trustLabel(h.trust)) + '</span>' +
+        (h.inherited ? ' <span class="think-note">inherited after eliminating ' + esc(pname(h.viaVictim)) + '</span>' : '') +
+        '</div>';
+    }).join('');
+    var hk = $('#gap-hunter-known');
+    if (hk) hk.innerHTML = knownHunters || '<div class="think-line think-note">Nobody is recorded as hunting ' +
+      esc(isMe ? 'you' : name) + ' yet.</div>';
+
+    var t = g.res.byId[id] || { id: '' };
+    var knownTarget = t.id
+      ? '<div class="think-line"><b>' + esc(isMe ? 'You' : name) + '</b> ' + (isMe ? 'are' : 'is') + ' hunting <b>' +
+        esc(t.id === me ? 'you' : pname(t.id)) + '</b> <span class="pill ' + esc(t.trust || 'likely') + '">' +
+        esc(trustLabel(t.trust)) + '</span>' +
+        (t.inherited ? ' <span class="think-note">inherited after eliminating ' + esc(pname(t.viaVictim)) + '</span>' : '') +
+        '</div>'
+      : '<div class="think-line think-note">Nothing recorded yet about who ' + esc(isMe ? 'you are' : name + ' is') + ' hunting.</div>';
+    var tk = $('#gap-target-known');
+    if (tk) tk.innerHTML = knownTarget;
+
+    /* the candidates, from the gaps only */
+    var hl = $('#gap-hunters');
+    if (hl) {
+      hl.innerHTML = g.noTarget.length
+        ? g.noTarget.map(function (p) { return gapRow(p, 'No target recorded for them, so it could be ' + (isMe ? 'you' : name) + '.'); }).join('')
+        : emptyRow('Every other living player has a target recorded, so there is nobody left to guess.');
+    }
+    var tl = $('#gap-targets');
+    if (tl) {
+      tl.innerHTML = g.noHunter.length
+        ? g.noHunter.map(function (p) { return gapRow(p, 'Nobody is recorded as hunting them, so it could be ' + (isMe ? 'you' : name) + '.'); }).join('')
+        : emptyRow('Everyone still in the round has a known hunter, so there is nobody left to guess.');
+    }
+
+    var hcEl = $('#gap-hunter-count'), tcEl = $('#gap-target-count');
+    if (hcEl) hcEl.textContent = g.noTarget.length + (g.noTarget.length === 1 ? ' candidate' : ' candidates');
+    if (tcEl) tcEl.textContent = g.noHunter.length + (g.noHunter.length === 1 ? ' candidate' : ' candidates');
+
+    var noteEl = $('#gap-note');
+    if (noteEl) {
+      var bits = [];
+      if (x && x.status !== 'alive') bits.push(esc(name) + ' is out of the round, so nobody is hunting them now.');
+      if (g.living.length) {
+        bits.push(g.unaccountedTargets + ' of ' + g.living.length + ' living players still have no target recorded, and ' +
+          g.unaccountedHunters + ' of ' + g.living.length + ' have no known hunter.');
+      } else {
+        bits.push('No living players on the board yet.');
+      }
+      bits.push('Candidates only: nothing here is a fact until you record it.');
+      noteEl.innerHTML = bits.join(' ');
+    }
   }
 
   function runPrediction() {
@@ -1439,6 +1552,8 @@
     $('#thinking-me').addEventListener('change', function (e) {
       state.thinking = state.thinking || {};
       state.thinking.meId = e.target.value;
+      var g = $('#gap-player');
+      if (g) g.value = e.target.value;
       save(); renderThinking();
     });
 
@@ -1529,6 +1644,18 @@
 
     $('#pred-run').addEventListener('click', runPrediction);
     $('#web-focus').addEventListener('change', renderWeb);
+
+    /* clicking a node selects that player for the gap lookup and the player panel */
+    if ($('#web')) $('#web').addEventListener('click', function (e) {
+      var node = e.target.closest ? e.target.closest('.web-node') : null;
+      if (!node) return;
+      var id = node.getAttribute('data-player');
+      if (!id || !findPlayer(id)) return;
+      if ($('#gap-player')) $('#gap-player').value = id;
+      if ($('#pp-player')) $('#pp-player').value = id;
+      renderThinking();
+    });
+    if ($('#gap-player')) $('#gap-player').addEventListener('change', function () { renderGaps(); });
 
     /* history: open it, then scrub it by elimination or by date */
     var histBtn = $('#btn-history');
