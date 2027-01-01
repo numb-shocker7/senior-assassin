@@ -167,9 +167,12 @@
       <section class="panel" id="panel-thinking" role="tabpanel" hidden>
         <div class="panel-head">
           <h2>Thinking</h2>
-          <button class="btn btn-sm" id="btn-think-full" type="button" aria-pressed="false">Full screen</button>
+          <div class="head-actions">
+            <button class="btn btn-sm" id="btn-history" type="button" aria-pressed="false">History</button>
+            <button class="btn btn-sm" id="btn-think-full" type="button" aria-pressed="false">Full screen</button>
+          </div>
         </div>
-        <p class="hint">Who is hunting whom, and what one elimination would set off. A killer inherits the target of the player they eliminate.</p>
+        <p class="hint">Who is hunting whom, and what one elimination would set off. A killer inherits the target of the player they eliminate. Eliminated players stay on the web but no line comes out of them.</p>
 
         <label class="think-me">You are
           <select id="thinking-me"></select>
@@ -184,6 +187,7 @@
               <span class="lg"><i class="lg-dot you"></i>you</span>
               <span class="lg"><i class="lg-line sure"></i>confirmed</span>
               <span class="lg"><i class="lg-line likely"></i>suspected</span>
+              <span class="lg"><i class="lg-line inherit"></i>inherited target</span>
             </div>
             <div class="web-wrap">
               <svg id="web" viewBox="0 0 660 660" role="img" aria-label="Web of who is hunting whom"></svg>
@@ -239,6 +243,7 @@
 
             <div class="pp-block">
               <div class="pp-head">Possible targets <span class="pp-count" id="pp-target-count"></span></div>
+              <div class="pp-effective" id="pp-effective"></div>
               <ul class="list" id="pp-targets"></ul>
               <div class="row-3">
                 <label>Add a target
@@ -287,6 +292,31 @@
             </div>
             <ul class="list list-log" id="pred-out"></ul>
           </div>
+        </div>
+
+        <div class="think-history" id="think-history" hidden>
+          <div class="panel-head think-head">
+            <h2>History</h2>
+            <button class="btn btn-sm" id="btn-history-close" type="button">Hide</button>
+          </div>
+          <p class="hint">Every confirmed elimination, oldest first, rebuilt from the kill dates. Scrub to any point to see who was hunting whom then, including the targets picked up by inheritance.</p>
+          <label class="web-focus">Point in the round
+            <select id="hist-step"></select>
+          </label>
+          <div class="hist-controls">
+            <button class="btn btn-sm" id="hist-prev" type="button">‹ Earlier</button>
+            <input type="range" id="hist-range" min="0" max="0" step="1" value="0" aria-label="Scrub the round"/>
+            <button class="btn btn-sm" id="hist-next" type="button">Later ›</button>
+          </div>
+          <div class="row-2 hist-jump">
+            <label>Or jump to a date
+              <input type="date" id="hist-date"/>
+            </label>
+            <div class="hist-pos" id="hist-pos"></div>
+          </div>
+          <div class="think-box" id="hist-summary"></div>
+          <ul class="list" id="hist-rows"></ul>
+          <p class="hint hist-note" id="hist-note"></p>
         </div>
       </section>
 
