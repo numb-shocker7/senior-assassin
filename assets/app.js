@@ -1578,8 +1578,11 @@
         note: 'Recorded: ' + sourceNote(k.source) + (k.inherited ? ', inherited after eliminating ' + pname(k.viaVictim) : '')
       });
     });
+    var blocked = function (from, to) {
+      return huntsFrom(from).some(function (h) { return h.target === to && h.trust === 'impossible'; });
+    };
     g.noTarget.forEach(function (p) {
-      if (hSeen[p.id]) return;
+      if (hSeen[p.id] || blocked(p.id, id)) return;
       hSeen[p.id] = 1;
       var rank = candidateScore(p, x, g.noTarget.length);
       hEntries.push({ p: p, rank: rank, derived: rank.score >= 4 ? 'likely' : '', note: 'No target recorded for them.' });
@@ -1608,7 +1611,7 @@
       });
     }
     g.noHunter.forEach(function (p) {
-      if (tSeen[p.id]) return;
+      if (tSeen[p.id] || blocked(id, p.id)) return;
       tSeen[p.id] = 1;
       var rank = candidateScore(p, x, g.noHunter.length);
       tEntries.push({ p: p, rank: rank, derived: rank.score >= 4 ? 'likely' : '', note: 'Nobody is recorded as hunting them.' });
