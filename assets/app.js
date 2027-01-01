@@ -903,11 +903,12 @@
 
   /* the lines the web draws: a living player points at their resolved target. An eliminated
      player stays on the graph as a node but draws nothing out of it. */
-  function liveEdges(res) {
+  function liveEdges(res, gone) {
     res = res || resolveTargets();
     var out = [];
     state.players.forEach(function (p) {
-      if (p.status !== 'alive') return;
+      var isOut = gone ? !!gone[p.id] : p.status !== 'alive';
+      if (isOut) return;
       var t = res.byId[p.id];
       if (!t || !t.id || t.id === p.id || !findPlayer(t.id)) return;
       out.push({ hunter: p.id, target: t.id, trust: t.trust || 'likely', inherited: !!t.inherited, viaVictim: t.viaVictim });
@@ -917,13 +918,13 @@
 
   /* who is pointed at me, walking those lines backwards: anyone hunting me now, anyone who would
      inherit me after one elimination, and so on. */
-  function riskSummary(res) {
+  function riskSummary(res, gone) {
     res = res || resolveTargets();
     var me = meId();
     var found = { now: [], one: [], two: [], deep: [] };
     if (!me) return found;
     var huntersOf = {};
-    liveEdges(res).forEach(function (e) {
+    liveEdges(res, gone).forEach(function (e) {
       (huntersOf[e.target] = huntersOf[e.target] || []).push(e);
     });
     var seen = {}; seen[me] = 1;
@@ -995,8 +996,13 @@
       pos[p.id] = { x: C + RX * Math.cos(a), y: CY + RY * Math.sin(a), a: a };
     });
     var connected = {};
-    var res = resolveTargets();
-    var edges = liveEdges(res);
+    /* while the history panel is open the web shows the board as it stood at the chosen
+       elimination, using the same resolver capped at that kill */
+    var histOpen = $('#think-history') && !$('#think-history').hidden;
+    var cap = (histOpen && typeof histPick === 'number') ? histPick : null;
+    var res = resolveTargets(null, cap === null ? undefined : cap);
+    var gone = cap === null ? null : outAt(cap);
+    var edges = liveEdges(res, gone);
     edges.forEach(function (e) { connected[e.hunter] = 1; connected[e.target] = 1; });
 
     var lit = focusId ? reachFrom(focusId, 12, res) : null;
@@ -1032,7 +1038,7 @@
     list.forEach(function (p) {
       var q = pos[p.id];
       var isMe = p.id === me;
-      var out2 = p.status === 'out';
+      var out2 = gone ? !!gone[p.id] : p.status === 'out';
       var fill = isMe ? '#3a2f10' : out2 ? '#3a1a1f' : '#1c2734';
       var stroke = isMe ? '#fbbf24' : out2 ? '#ff4d5a' : '#7f93aa';
       var op = isLit(p.id) ? 1 : 0.2;
@@ -1075,8 +1081,13 @@
     });
     var links = edges.length;
     var inh = edges.filter(function (e) { return e.inherited; }).length;
-    var risk = meId() ? riskSummary(res) : null;
-    var cap1 = links ? links + (links === 1 ? ' line' : ' lines') + (inh ? ' · ' + inh + ' inherited' : '') : 'no links yet';
+    var risk = meId() ? riskSummary(res, gone) : null;
+    var when = '';
+    if (cap !== null) {
+      var hs = histSteps()[cap] || null;
+      when = 'as of ' + (hs && hs.date ? hs.date : 'that point') + ' · ';
+    }
+    var cap1 = links ? when + links + (links === 1 ? ' line' : ' lines') + (inh ? ' · ' + inh + ' inherited' : '') : when + 'no links';
     var cap2 = risk && risk.now.length ? risk.now.length + ' pointed at you' : (meId() ? 'nobody pointed at you' : 'pick who you are');
     out.push('<text x="' + C + '" y="' + (CY - 6) + '" text-anchor="middle" fill="#5b6b7f" font-size="13" font-weight="600">' + esc(cap1) + '</text>');
     out.push('<text x="' + C + '" y="' + (CY + 14) + '" text-anchor="middle" fill="' + (risk && risk.now.length ? '#ff8d96' : '#4b5a6b') + '" font-size="12">' + esc(cap2) + '</text>');
@@ -1409,6 +1420,8 @@
     if (noteEl) noteEl.textContent = total
       ? 'Rebuilt from the kill dates. Only eliminations carry a date, so an earlier point rolls back who was out and who inherited; the assignments themselves are the ones on the board now.'
       : 'No confirmed kills yet, so every point in the round looks the same.';
+
+    renderWeb();   /* the web follows the step while this panel is open */
   }
 
   function setThinkingFull(on) {
@@ -1524,12 +1537,13 @@
       box.hidden = !box.hidden;
       histBtn.setAttribute('aria-pressed', box.hidden ? 'false' : 'true');
       histBtn.textContent = box.hidden ? 'History' : 'Hide history';
-      if (!box.hidden) renderHistory();
+      if (!box.hidden) renderHistory(); else renderWeb();
     });
     if ($('#btn-history-close')) $('#btn-history-close').addEventListener('click', function () {
       $('#think-history').hidden = true;
       histBtn.setAttribute('aria-pressed', 'false');
       histBtn.textContent = 'History';
+      renderWeb();
     });
     if ($('#hist-step')) {
       var setPick = function (v) { histPick = Math.max(0, parseInt(v, 10) || 0); renderHistory(); };
