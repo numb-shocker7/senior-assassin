@@ -1547,6 +1547,23 @@
       }
     });
 
+    var tNow = g.res.byId[id] || { id: '' };
+    var tEntries = [];
+    var tSeen = {};
+    if (tNow.id && findPlayer(tNow.id)) {
+      tSeen[tNow.id] = 1;
+      tEntries.push({
+        p: findPlayer(tNow.id), rank: null, derived: trustToLabel(tNow.trust),
+        note: 'Recorded: ' + sourceNote(tNow.source) + (tNow.inherited ? ', inherited after eliminating ' + pname(tNow.viaVictim) : '')
+      });
+    }
+    g.noHunter.forEach(function (p) {
+      if (tSeen[p.id]) return;
+      tSeen[p.id] = 1;
+      var rank = candidateScore(p, x, g.noHunter.length);
+      tEntries.push({ p: p, rank: rank, derived: rank.score >= 4 ? 'likely' : '', note: 'Nobody is recorded as hunting them.' });
+    });
+
     var T = paintSide({
       subject: id, dir: 'target', entries: tEntries, them: them, name: name, isMe: isMe,
       headText: 'Who ' + (isMe ? 'you are' : esc(name) + ' is') + ' hunting',
