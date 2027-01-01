@@ -1026,15 +1026,19 @@
     var isLit = function (id) { return !focusId || lit[id]; };
     /* when the gap panel is focused on a player, only their own two lines stay bright */
     var spot = gapFocus ? ((($('#gap-player') || {}).value) || '') : '';
+    /* his slice of the hunting graph: up through whoever hunts him and their hunters,
+       down through his target and that target's target. Lines off it are removed, not dimmed. */
     var spotNear = {};
     if (spot) {
       spotNear[spot] = 1;
-      if (res.byId[spot] && res.byId[spot].id) spotNear[res.byId[spot].id] = 1;
-      (res.latest[spot] || {});
-      state.players.forEach(function (p) {
-        var t = res.byId[p.id];
-        if (t && t.id === spot) spotNear[p.id] = 1;
-      });
+      var grew = true, guard = 0;
+      while (grew && guard++ < 300) {
+        grew = false;
+        edges.forEach(function (e) {
+          if (spotNear[e.target] && !spotNear[e.hunter]) { spotNear[e.hunter] = 1; grew = true; }
+          if (spotNear[e.hunter] && !spotNear[e.target]) { spotNear[e.target] = 1; grew = true; }
+        });
+      }
     }
 
     var out = [];
@@ -1055,8 +1059,8 @@
       if (!a || !b || e.hunter === e.target) return;
       var sure = e.trust === 'sure';
       var col = e.inherited ? '#38bdf8' : sure ? '#34d399' : '#f59e0b';
+      if (spot && !(spotNear[e.hunter] && spotNear[e.target])) return;
       var op = isLit(e.hunter) && isLit(e.target) ? 0.95 : 0.14;
-      if (spot) op = (e.hunter === spot || e.target === spot) ? 0.98 : 0.05;
       var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       var bend = 0.18;
       var qx = mx + (C - mx) * bend, qy = my + (CY - my) * bend;
