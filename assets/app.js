@@ -1260,15 +1260,35 @@
     var sel = $('#pp-player');
     if (!sel) return;
     res = res || resolveTargets();
-    var want = sel.value || meId() || (state.players[0] && state.players[0].id) || '';
-    sel.innerHTML = state.players.length
-      ? state.players.slice().sort(byName).map(function (p) {
-          return '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.status === 'out' ? ' (out)' : '') +
-            (p.id === meId() ? ' — you' : '') + '</option>';
-        }).join('')
-      : '<option value="">— no players yet —</option>';
-    sel.value = findPlayer(want) ? want : (sel.options.length ? sel.options[0].value : '');
+    var want = gapInit ? sel.value : (sel.value || meId() || (state.players[0] && state.players[0].id) || '');
+    gapInit = true;
+    sel.innerHTML = '<option value="">— everyone —</option>' + state.players.slice().sort(byName).map(function (p) {
+      return '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.status === 'out' ? ' (out)' : '') +
+        (p.id === meId() ? ' — you' : '') + '</option>';
+    }).join('');
+    sel.value = (want === '' || findPlayer(want)) ? want : '';
     var id = sel.value;
+
+    /* nobody picked: nothing to look up, and the web stays whole */
+    if (!id) {
+      var hHead0 = $('#gap-hunter-head'), tHead0 = $('#gap-target-head');
+      if (hHead0) hHead0.textContent = 'Who could be hunting them';
+      if (tHead0) tHead0.textContent = 'Who they could be hunting';
+      [['#gap-hunter-known', '#gap-hunters', '#gap-hunters-ruled', '#gap-hunter-count', '#gap-hunter-ruled-head'],
+       ['#gap-target-known', '#gap-targets', '#gap-targets-ruled', '#gap-target-count', '#gap-target-ruled-head']].forEach(function (ids) {
+        ids.forEach(function (sel2) {
+          var el = $(sel2);
+          if (!el) return;
+          if (el.tagName === 'UL') el.innerHTML = '';
+          else if (sel2.indexOf('count') >= 0) el.textContent = '';
+          else if (sel2.indexOf('ruled-head') >= 0) el.hidden = true;
+          else el.innerHTML = '';
+        });
+      });
+      var note0 = $('#gap-note');
+      if (note0) note0.textContent = 'Pick a player from the list to see who could be hunting them, and who they could be hunting.';
+      return;
+    }
 
     var others = state.players.filter(function (p) { return p.id !== id; }).sort(byName)
       .map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.status === 'out' ? ' (out)' : '') + '</option>'; })
@@ -1403,6 +1423,7 @@
   var GAP_ORDER = { sure: 0, likely: 1, '': 2, unlikely: 3, impossible: 4 };
   var gapShowRuled = false;
   var gapFocus = false;
+  var gapInit = false;
 
   function gapState(subject, dir, candidate, derived) {
     return getVerdict(subject, dir, candidate) || derived || '';
@@ -1496,15 +1517,35 @@
     var sel = $('#gap-player');
     if (!sel) return;
     res = res || resolveTargets();
-    var want = sel.value || meId() || (state.players[0] && state.players[0].id) || '';
-    sel.innerHTML = state.players.length
-      ? state.players.slice().sort(byName).map(function (p) {
-          return '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.status === 'out' ? ' (out)' : '') +
-            (p.id === meId() ? ' — you' : '') + '</option>';
-        }).join('')
-      : '<option value="">— no players yet —</option>';
-    sel.value = findPlayer(want) ? want : (sel.options.length ? sel.options[0].value : '');
+    var want = gapInit ? sel.value : (sel.value || meId() || (state.players[0] && state.players[0].id) || '');
+    gapInit = true;
+    sel.innerHTML = '<option value="">— everyone —</option>' + state.players.slice().sort(byName).map(function (p) {
+      return '<option value="' + esc(p.id) + '">' + esc(p.name) + (p.status === 'out' ? ' (out)' : '') +
+        (p.id === meId() ? ' — you' : '') + '</option>';
+    }).join('');
+    sel.value = (want === '' || findPlayer(want)) ? want : '';
     var id = sel.value;
+
+    /* nobody picked: nothing to look up, and the web stays whole */
+    if (!id) {
+      var hHead0 = $('#gap-hunter-head'), tHead0 = $('#gap-target-head');
+      if (hHead0) hHead0.textContent = 'Who could be hunting them';
+      if (tHead0) tHead0.textContent = 'Who they could be hunting';
+      [['#gap-hunter-known', '#gap-hunters', '#gap-hunters-ruled', '#gap-hunter-count', '#gap-hunter-ruled-head'],
+       ['#gap-target-known', '#gap-targets', '#gap-targets-ruled', '#gap-target-count', '#gap-target-ruled-head']].forEach(function (ids) {
+        ids.forEach(function (sel2) {
+          var el = $(sel2);
+          if (!el) return;
+          if (el.tagName === 'UL') el.innerHTML = '';
+          else if (sel2.indexOf('count') >= 0) el.textContent = '';
+          else if (sel2.indexOf('ruled-head') >= 0) el.hidden = true;
+          else el.innerHTML = '';
+        });
+      });
+      var note0 = $('#gap-note');
+      if (note0) note0.textContent = 'Pick a player from the list to see who could be hunting them, and who they could be hunting.';
+      return;
+    }
     var me = meId();
     var x = findPlayer(id);
     var g = gapData(res, id);
@@ -1892,7 +1933,13 @@
       if ($('#gap-focus')) $('#gap-focus').checked = true;
       renderThinking();
     });
-    if ($('#gap-player')) $('#gap-player').addEventListener('change', function () { renderGaps(); renderWeb(); });
+    if ($('#gap-player')) $('#gap-player').addEventListener('change', function (e) {
+      if (!e.target.value) {
+        gapFocus = false;
+        if ($('#gap-focus')) $('#gap-focus').checked = false;
+      }
+      renderGaps(); renderWeb();
+    });
     if ($('#gap-focus')) $('#gap-focus').addEventListener('change', function (e) {
       gapFocus = !!e.target.checked;
       renderWeb();
