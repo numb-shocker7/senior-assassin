@@ -848,7 +848,7 @@
     var best = null;
     huntsFrom(id).forEach(function (h) {
       var rank = TRUST_RANK[h.trust] == null ? 1 : TRUST_RANK[h.trust];
-      if (!best || rank < best.rank) best = { id: h.target, trust: h.trust || 'likely', rank: rank };
+      if (!best || rank < best.rank) best = { id: h.target, trust: h.trust || 'likely', rank: rank, source: h.source || 'me' };
     });
     return best;
   }
@@ -881,15 +881,16 @@
         if (got && got.id && got.id !== id) {
           out = {
             id: got.id, trust: got.trust, inherited: true,
-            viaVictim: lk.victimId, viaKill: lk.kill, hops: (got.hops || 0) + 1
+            viaVictim: lk.victimId, viaKill: lk.kill, hops: (got.hops || 0) + 1,
+            source: got.source || 'me'
           };
         }
       }
       if (!out) {
         var own = ownHunt(id);
         out = own
-          ? { id: own.id, trust: own.trust, inherited: false, viaVictim: '', viaKill: null, hops: 0 }
-          : { id: '', trust: 'likely', inherited: false, viaVictim: '', viaKill: null, hops: 0 };
+          ? { id: own.id, trust: own.trust, inherited: false, viaVictim: '', viaKill: null, hops: 0, source: own.source || 'me' }
+          : { id: '', trust: 'likely', inherited: false, viaVictim: '', viaKill: null, hops: 0, source: 'me' };
       }
       busy[id] = 0;
       memo[id] = out;
@@ -1260,7 +1261,7 @@
     living.forEach(function (p) {
       var t = res.byId[p.id];
       if (t && t.id && t.id !== p.id) {
-        (knownOf[t.id] = knownOf[t.id] || []).push({ id: p.id, trust: t.trust, inherited: t.inherited, viaVictim: t.viaVictim });
+        (knownOf[t.id] = knownOf[t.id] || []).push({ id: p.id, trust: t.trust, inherited: t.inherited, viaVictim: t.viaVictim, source: t.source });
       }
     });
     var hasTarget = function (p) { var t = res.byId[p.id]; return !!(t && t.id); };
@@ -1276,12 +1277,72 @@
     };
   }
 
-  function gapRow(p, text) {
-    return '<li class="item gap-row"><div class="item-body">' +
+  /* a distance in km between two pinned players, or null when either has no pin */
+  function distanceKm(a, b) {
+    if (typeof a.lat !== 'number' || typeof b.lat !== 'number') return null;
+    var R = 6371, toRad = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * toRad, dLng = (b.lng - a.lng) * toRad;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+      Math.cos(a.lat * toRad) * Math.cos(b.lat * toRad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+
+  function sharesWord(a, b) {
+    var words = function (t) {
+      return String(t || '').toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length > 3; });
+    };
+    var w = words(a);
+    return words(b).some(function (x) { return w.indexOf(x) >= 0; });
+  }
+
+  /* How likely a name is, from signals already on the board: threat level, whether they have
+     taken anyone out, how close they are pinned to the player, and how few unknowns are left.
+     No invented percentages; when nothing separates the names it says so. */
+  function candidateScore(p, x, poolSize) {
+    var score = 0, why = [];
+    if (p.threat === 'high') { score += 2; why.push('high threat'); }
+    else if (p.threat === 'medium') { score += 1; why.push('medium threat'); }
+    var kills = state.kills.filter(function (k) { return k && k.confirmed && playerByName(k.by) === p; }).length;
+    if (kills) { score += 2; why.push('has taken ' + (kills === 1 ? 'someone' : kills + ' people') + ' out'); }
+    var d = x ? distanceKm(p, x) : null;
+    if (d !== null) {
+      if (d <= 1) { score += 2; why.push('pinned close, ' + (d < 0.1 ? 'same spot' : d.toFixed(1) + ' km')); }
+      else if (d <= 3) { score += 1; why.push(d.toFixed(1) + ' km away'); }
+    } else if (x && p.location && x.location && sharesWord(p.location, x.location)) {
+      score += 1; why.push('same area on the board');
+    }
+    if (poolSize <= 2) { score += 2; why.push('only ' + poolSize + ' unknowns left'); }
+    else if (poolSize <= 4) { score += 1; why.push('only ' + poolSize + ' unknowns left'); }
+    return { score: score, why: why, label: score >= 4 ? 'likely' : score >= 2 ? 'possible' : 'unlikely' };
+  }
+
+  /* the confidence on a recorded link, said as likely / possible / unlikely */
+  function trustToLabel(trust) { return trust === 'sure' ? 'likely' : trust === 'guess' ? 'unlikely' : 'possible'; }
+  function sourceNote(src) { return (!src || src === 'me') ? 'from the game itself' : 'told by ' + pname(src); }
+
+  function gapRow(p, text, rank) {
+    var label = rank ? rank.label : '';
+    var why = rank && rank.why.length ? rank.why.join(', ') : '';
+    return '<li class="item gap-row' + (label === 'likely' ? ' is-likely' : '') + '"><div class="item-body">' +
       '<div class="item-title"><span>' + esc(p.name) + '</span>' +
+      (label ? '<span class="pill ' + esc(label) + '">' + esc(label) + '</span>' : '') +
       (p.id === meId() ? '<span class="pill you">you</span>' : '') + '</div>' +
       '<div class="item-sub">' + esc(text) + '</div>' +
+      (why ? '<div class="item-sub gap-why">' + esc(why) + '</div>' : '') +
       '</div></li>';
+  }
+
+  /* rank a pool of candidates, likeliest first; equal scores fall back to name order */
+  function rankPool(pool, x) {
+    return pool.map(function (p) { return { p: p, rank: candidateScore(p, x, pool.length) }; })
+      .sort(function (a, b) { return b.rank.score - a.rank.score || pname(a.p.id).localeCompare(pname(b.p.id)); });
+  }
+
+  /* when nothing on the board separates the names, say so instead of implying an order */
+  function thinNote(pool, x) {
+    var flat = pool.every(function (p) { return candidateScore(p, x, pool.length).score === 0; });
+    if (!flat) return '';
+    return '<li class="item list-empty"><div class="item-body"><div class="item-sub">Nothing on the board separates these names yet, so they are in alphabetical order.</div></div></li>';
   }
 
   function renderGaps(res) {
@@ -1315,11 +1376,12 @@
       if (hHead) hHead.innerHTML = 'Who is hunting ' + esc(them) + ' <span class="pill zone">known</span>';
       if (hcEl) hcEl.textContent = hunters.length === 1 ? '1 name' : hunters.length + ' names';
       if (hk) hk.innerHTML = hunters.map(function (h) {
-        return '<div class="think-line"><b>' + esc(h.id === me ? 'You' : pname(h.id)) + '</b> ' +
-          (h.id === me ? 'are' : 'is') + ' hunting ' + esc(them) +
-          ' <span class="pill ' + esc(h.trust || 'likely') + '">' + esc(trustLabel(h.trust)) + '</span>' +
-          (h.inherited ? ' <span class="think-note">inherited after eliminating ' + esc(pname(h.viaVictim)) + '</span>' : '') +
-          '</div>';
+        var lab = trustToLabel(h.trust);
+        return '<div class="think-line gap-known-line' + (lab === 'likely' ? ' is-likely' : '') + '"><b>' +
+          esc(h.id === me ? 'You' : pname(h.id)) + '</b> ' + (h.id === me ? 'are' : 'is') + ' hunting ' + esc(them) +
+          ' <span class="pill ' + esc(lab) + '">' + esc(lab) + '</span>' +
+          ' <span class="think-note">' + esc(sourceNote(h.source)) +
+          (h.inherited ? ', inherited after eliminating ' + pname(h.viaVictim) : '') + '</span></div>';
       }).join('');
       if (hl) hl.innerHTML = '';
     } else {
@@ -1328,7 +1390,8 @@
       if (hk) hk.innerHTML = '<div class="think-line think-note">Nobody is recorded as hunting ' + esc(them) +
         ', so it could be anyone whose own target is still unknown. That pool is below.</div>';
       if (hl) hl.innerHTML = g.noTarget.length
-        ? g.noTarget.map(function (p) { return gapRow(p, 'No target recorded for them.'); }).join('')
+        ? rankPool(g.noTarget, x).map(function (r) { return gapRow(r.p, 'No target recorded for them.', r.rank); }).join('') +
+          thinNote(g.noTarget, x)
         : emptyRow('Every other living player has a target recorded, so there is nobody left to guess.');
     }
 
@@ -1337,11 +1400,13 @@
     if (t.id) {
       if (tHead) tHead.innerHTML = 'Who ' + (isMe ? 'you are' : esc(name) + ' is') + ' hunting <span class="pill zone">known</span>';
       if (tcEl) tcEl.textContent = '1 name';
-      if (tk) tk.innerHTML = '<div class="think-line"><b>' + esc(isMe ? 'You' : name) + '</b> ' + (isMe ? 'are' : 'is') +
+      var tlab = trustToLabel(t.trust);
+      if (tk) tk.innerHTML = '<div class="think-line gap-known-line' + (tlab === 'likely' ? ' is-likely' : '') + '"><b>' +
+        esc(isMe ? 'You' : name) + '</b> ' + (isMe ? 'are' : 'is') +
         ' hunting <b>' + esc(t.id === me ? 'you' : pname(t.id)) + '</b>' +
-        ' <span class="pill ' + esc(t.trust || 'likely') + '">' + esc(trustLabel(t.trust)) + '</span>' +
-        (t.inherited ? ' <span class="think-note">inherited after eliminating ' + esc(pname(t.viaVictim)) + '</span>' : '') +
-        '</div>';
+        ' <span class="pill ' + esc(tlab) + '">' + esc(tlab) + '</span>' +
+        ' <span class="think-note">' + esc(sourceNote(t.source)) +
+        (t.inherited ? ', inherited after eliminating ' + pname(t.viaVictim) : '') + '</span></div>';
       if (tl) tl.innerHTML = '';
     } else {
       if (tHead) tHead.innerHTML = 'Who ' + (isMe ? 'you' : esc(name)) + ' could be hunting <span class="pill guess">not known</span>';
@@ -1349,7 +1414,8 @@
       if (tk) tk.innerHTML = '<div class="think-line think-note">Nothing recorded yet about who ' +
         (isMe ? 'you are' : esc(name) + ' is') + ' hunting, so it could be anyone with no known hunter. That pool is below.</div>';
       if (tl) tl.innerHTML = g.noHunter.length
-        ? g.noHunter.map(function (p) { return gapRow(p, 'Nobody is recorded as hunting them.'); }).join('')
+        ? rankPool(g.noHunter, x).map(function (r) { return gapRow(r.p, 'Nobody is recorded as hunting them.', r.rank); }).join('') +
+          thinNote(g.noHunter, x)
         : emptyRow('Everyone still in the round has a known hunter, so there is nobody left to guess.');
     }
 
