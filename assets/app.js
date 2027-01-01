@@ -1460,7 +1460,13 @@
       }).join('') + (H.sures.length > 1
         ? '<div class="think-line think-note">More than one name is marked sure, and only one of them can be true. Change one of them.</div>'
         : '');
-      if (hl) hl.innerHTML = '';
+      if (hl) {
+        var hRest = H.pool.filter(function (e) { return e.eff !== 'sure'; }).concat(gapShowRuled ? H.ruled : []);
+        hl.innerHTML = hRest.length
+          ? '<li class="item list-head"><div class="item-body"><div class="item-sub">Everyone else in the pool, in case that sure is wrong:</div></div></li>' +
+            hRest.map(function (e) { return gapRow(e, id, 'hunter'); }).join('')
+          : '';
+      }
     } else {
       if (hHead) hHead.innerHTML = 'Who could be hunting ' + esc(them) + ' <span class="pill guess">not known</span>';
       if (hcEl) hcEl.textContent = H.pool.length + (H.pool.length === 1 ? ' candidate' : ' candidates') +
@@ -1506,7 +1512,13 @@
       }).join('') + (T.sures.length > 1
         ? '<div class="think-line think-note">More than one name is marked sure, and only one of them can be true. Change one of them.</div>'
         : '');
-      if (tl) tl.innerHTML = '';
+      if (tl) {
+        var tRest = T.pool.filter(function (e) { return e.eff !== 'sure'; }).concat(gapShowRuled ? T.ruled : []);
+        tl.innerHTML = tRest.length
+          ? '<li class="item list-head"><div class="item-body"><div class="item-sub">Everyone else in the pool, in case that sure is wrong:</div></div></li>' +
+            tRest.map(function (e) { return gapRow(e, id, 'target'); }).join('')
+          : '';
+      }
     } else {
       if (tHead) tHead.innerHTML = 'Who ' + (isMe ? 'you' : esc(name)) + ' could be hunting <span class="pill guess">not known</span>';
       if (tcEl) tcEl.textContent = T.pool.length + (T.pool.length === 1 ? ' candidate' : ' candidates') +
