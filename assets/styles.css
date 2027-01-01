@@ -522,3 +522,9 @@ body.thinking-full .think-head:first-child{margin-top:0}
 .gap-row{border-style:dashed}
 .gap-row .item-sub{color:var(--muted-2)}
 .pill.you{color:#fde68a;border-color:rgba(251,191,36,.4);background:rgba(251,191,36,.12)}
+.pill.possible{color:#93c5fd;border-color:rgba(147,197,253,.3);background:rgba(147,197,253,.08)}
+.pill.unlikely{color:#7f8d9e;border-color:#243040;background:#141b24}
+.gap-row.is-likely{border-color:rgba(251,191,36,.55);background:rgba(251,191,36,.07)}
+.gap-row.is-likely .item-title span:first-child{color:#fde68a;font-weight:700}
+.gap-why{font-size:11px}
+.gap-known-line.is-likely{border-left:2px solid var(--warn);padding-left:9px}
