@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="assets/vendor/leaflet.css"/>
-<link rel="stylesheet" href="assets/styles.css?v=22"/>
+<link rel="stylesheet" href="assets/styles.css?v=23"/>
 </head>
 <body>
 
@@ -203,15 +203,20 @@
             <label class="web-focus">Player
               <select id="gap-player"></select>
             </label>
+            <label class="gap-focus"><input type="checkbox" id="gap-focus"/> Show only their lines on the web</label>
             <div class="pp-block">
               <div class="pp-head"><span id="gap-hunter-head">Who could be hunting them</span> <span class="pp-count" id="gap-hunter-count"></span></div>
               <div class="gap-known" id="gap-hunter-known"></div>
               <ul class="list" id="gap-hunters"></ul>
+              <div class="gap-ruled-head" id="gap-hunter-ruled-head" hidden>Ruled out</div>
+              <ul class="list gap-ruled" id="gap-hunters-ruled"></ul>
             </div>
             <div class="pp-block">
               <div class="pp-head"><span id="gap-target-head">Who they could be hunting</span> <span class="pp-count" id="gap-target-count"></span></div>
               <div class="gap-known" id="gap-target-known"></div>
               <ul class="list" id="gap-targets"></ul>
+              <div class="gap-ruled-head" id="gap-target-ruled-head" hidden>Ruled out</div>
+              <ul class="list gap-ruled" id="gap-targets-ruled"></ul>
             </div>
             <p class="hint" id="gap-note"></p>
           </div>
@@ -521,6 +526,6 @@
 </main>
 
 <script src="assets/vendor/leaflet.js"></script>
-<script src="assets/app.js?v=22"></script>
+<script src="assets/app.js?v=23"></script>
 </body>
 </html>
