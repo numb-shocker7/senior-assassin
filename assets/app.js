@@ -813,41 +813,152 @@
     return e;
   }
 
-  /* who is pointed at me, walking the edges backwards: anyone hunting me now, anyone hunting
-     those players after one elimination, and so on. Several candidates per player are fine. */
-  function riskSummary() {
+  /* ---------------- inheritance: a killer takes over the target of the player they eliminate ----------------
+     The game rule: whoever eliminates a player inherits that player's target, and it chains down the
+     line. Everything in this tab that draws or reasons about the web reads these resolved targets,
+     never the raw assignment rows, so an eliminated player's name is never left standing as a target. */
+
+  function killStamp(k) { return String((k && k.date) || ''); }
+
+  function playerByName(name) {
+    var n = String(name == null ? '' : name).trim();
+    if (!n) return null;
+    var hit = state.players.filter(function (p) { return String(p.name).trim() === n; })[0];
+    if (hit) return hit;
+    if (/^you$/i.test(n)) return findPlayer(meId());
+    return null;
+  }
+
+  /* every confirmed kill, oldest first, so a point in the round is a number of kills in.
+     A kill with no date sits at the end: it happened, the day just was not recorded. */
+  function killTimeline() {
+    var ok = state.kills.filter(function (k) { return k && k.confirmed && k.by && k.target; })
+      .map(function (k, i) { return { k: k, i: i }; });
+    var dated = ok.filter(function (x) { return killStamp(x.k); })
+      .sort(function (a, b) {
+        var d = killStamp(a.k).localeCompare(killStamp(b.k));
+        return d !== 0 ? d : a.i - b.i;
+      });
+    var undated = ok.filter(function (x) { return !killStamp(x.k); });
+    return dated.concat(undated).map(function (x) { return x.k; });
+  }
+
+  /* the target a player was handed directly, best evidence first */
+  function ownHunt(id) {
+    var best = null;
+    huntsFrom(id).forEach(function (h) {
+      var rank = TRUST_RANK[h.trust] == null ? 1 : TRUST_RANK[h.trust];
+      if (!best || rank < best.rank) best = { id: h.target, trust: h.trust || 'likely', rank: rank };
+    });
+    return best;
+  }
+
+  /* Resolved target for every player. byId[id] is { id, trust, inherited, viaVictim, hops }.
+     id is '' when nothing is known, so a caller can tell "no target" from a name. A chain that
+     loops back on itself, or a victim with no target recorded, stops the walk instead of blanking.
+     Pass upto as a number to resolve the board as it stood after that many eliminations. */
+  function resolveTargets(extraKill, upto) {
+    var res = { byId: {}, latest: {} };
+    var timeline = killTimeline();
+    if (typeof upto === 'number') timeline = timeline.slice(0, Math.max(0, upto));
+    var kills = timeline.slice().reverse();          /* newest first: the latest kill wins */
+    if (extraKill) kills.unshift(extraKill);
+    kills.forEach(function (k) {
+      var killer = playerByName(k.by);
+      if (!killer || res.latest[killer.id]) return;
+      var victim = playerByName(k.target);
+      res.latest[killer.id] = { kill: k, victimId: victim ? victim.id : '', victimName: String(k.target) };
+    });
+    var memo = {}, busy = {};
+    function resolve(id) {
+      if (Object.prototype.hasOwnProperty.call(memo, id)) return memo[id];
+      if (busy[id]) return null;                 /* a cycle: stop here, never loop */
+      busy[id] = 1;
+      var out = null;
+      var lk = res.latest[id];
+      if (lk && lk.victimId && lk.victimId !== id) {
+        var got = resolve(lk.victimId);
+        if (got && got.id && got.id !== id) {
+          out = {
+            id: got.id, trust: got.trust, inherited: true,
+            viaVictim: lk.victimId, viaKill: lk.kill, hops: (got.hops || 0) + 1
+          };
+        }
+      }
+      if (!out) {
+        var own = ownHunt(id);
+        out = own
+          ? { id: own.id, trust: own.trust, inherited: false, viaVictim: '', viaKill: null, hops: 0 }
+          : { id: '', trust: 'likely', inherited: false, viaVictim: '', viaKill: null, hops: 0 };
+      }
+      busy[id] = 0;
+      memo[id] = out;
+      return out;
+    }
+    state.players.forEach(function (p) { res.byId[p.id] = resolve(p.id); });
+    return res;
+  }
+
+  function isAlive(id) { var p = findPlayer(id); return !!p && p.status === 'alive'; }
+
+  /* the lines the web draws: a living player points at their resolved target. An eliminated
+     player stays on the graph as a node but draws nothing out of it. */
+  function liveEdges(res) {
+    res = res || resolveTargets();
+    var out = [];
+    state.players.forEach(function (p) {
+      if (p.status !== 'alive') return;
+      var t = res.byId[p.id];
+      if (!t || !t.id || t.id === p.id || !findPlayer(t.id)) return;
+      out.push({ hunter: p.id, target: t.id, trust: t.trust || 'likely', inherited: !!t.inherited, viaVictim: t.viaVictim });
+    });
+    return out;
+  }
+
+  /* who is pointed at me, walking those lines backwards: anyone hunting me now, anyone who would
+     inherit me after one elimination, and so on. */
+  function riskSummary(res) {
+    res = res || resolveTargets();
     var me = meId();
-    var res = { now: [], one: [], two: [], deep: [] };
-    if (!me) return res;
+    var found = { now: [], one: [], two: [], deep: [] };
+    if (!me) return found;
+    var huntersOf = {};
+    liveEdges(res).forEach(function (e) {
+      (huntersOf[e.target] = huntersOf[e.target] || []).push(e);
+    });
     var seen = {}; seen[me] = 1;
     var frontier = [me];
     for (var hop = 1; hop <= 4 && frontier.length; hop++) {
       var bucket = hop === 1 ? 'now' : hop === 2 ? 'one' : hop === 3 ? 'two' : 'deep';
       var next = [];
       frontier.forEach(function (id) {
-        sortHunts(huntsTo(id), 'hunter').forEach(function (h) {
-          if (seen[h.hunter]) return;
-          seen[h.hunter] = 1;
-          res[bucket].push({ id: h.hunter, trust: h.trust || 'likely', hops: hop });
-          next.push(h.hunter);
+        (huntersOf[id] || []).slice().sort(function (a, b) {
+          var d = (TRUST_RANK[a.trust] == null ? 1 : TRUST_RANK[a.trust]) - (TRUST_RANK[b.trust] == null ? 1 : TRUST_RANK[b.trust]);
+          return d !== 0 ? d : pname(a.hunter).localeCompare(pname(b.hunter));
+        }).forEach(function (e) {
+          if (seen[e.hunter]) return;
+          seen[e.hunter] = 1;
+          found[bucket].push({ id: e.hunter, trust: e.trust, hops: hop, inherited: e.inherited });
+          next.push(e.hunter);
         });
       });
       frontier = next;
     }
-    return res;
+    return found;
   }
 
-  /* every player a chain could reach from a starting player, following all candidates */
-  function reachFrom(startId, maxDepth) {
+  /* every player a chain can reach from a starting player, following the resolved lines */
+  function reachFrom(startId, maxDepth, res) {
+    var edges = liveEdges(res);
     var lit = {}, seen = {}, frontier = [startId], d = 0;
     lit[startId] = 1; seen[startId] = 1;
     while (frontier.length && d < maxDepth) {
       d++;
       var next = [];
       frontier.forEach(function (id) {
-        huntsFrom(id).forEach(function (h) {
-          if (seen[h.target]) return;
-          seen[h.target] = 1; lit[h.target] = 1; next.push(h.target);
+        edges.forEach(function (e) {
+          if (e.hunter !== id || seen[e.target]) return;
+          seen[e.target] = 1; lit[e.target] = 1; next.push(e.target);
         });
       });
       frontier = next;
@@ -884,9 +995,11 @@
       pos[p.id] = { x: C + RX * Math.cos(a), y: CY + RY * Math.sin(a), a: a };
     });
     var connected = {};
-    state.hunts.forEach(function (h) { connected[h.hunter] = 1; connected[h.target] = 1; });
+    var res = resolveTargets();
+    var edges = liveEdges(res);
+    edges.forEach(function (e) { connected[e.hunter] = 1; connected[e.target] = 1; });
 
-    var lit = focusId ? reachFrom(focusId, 12) : null;
+    var lit = focusId ? reachFrom(focusId, 12, res) : null;
     var isLit = function (id) { return !focusId || lit[id]; };
 
     var out = [];
@@ -895,22 +1008,25 @@
       '<path d="M0,0 L10,5 L0,10 z" fill="#34d399"/></marker>' +
       '<marker id="arw-likely" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
       '<path d="M0,0 L10,5 L0,10 z" fill="#f59e0b"/></marker>' +
+      '<marker id="arw-inherit" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
+      '<path d="M0,0 L10,5 L0,10 z" fill="#38bdf8"/></marker>' +
       '</defs>');
 
-    state.hunts.forEach(function (h) {
-      var a = pos[h.hunter], b = pos[h.target];
-      if (!a || !b || h.hunter === h.target) return;
-      var sure = h.trust === 'sure';
-      var col = sure ? '#34d399' : '#f59e0b';
-      var op = isLit(h.hunter) && isLit(h.target) ? 0.95 : 0.14;
+    /* only living players draw a line, and it goes to their resolved target */
+    edges.forEach(function (e) {
+      var a = pos[e.hunter], b = pos[e.target];
+      if (!a || !b || e.hunter === e.target) return;
+      var sure = e.trust === 'sure';
+      var col = e.inherited ? '#38bdf8' : sure ? '#34d399' : '#f59e0b';
+      var op = isLit(e.hunter) && isLit(e.target) ? 0.95 : 0.14;
       var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       var bend = 0.18;
       var qx = mx + (C - mx) * bend, qy = my + (CY - my) * bend;
-      out.push('<path class="web-edge" d="M' + a.x.toFixed(1) + ',' + a.y.toFixed(1) +
+      out.push('<path class="web-edge' + (e.inherited ? ' is-inherited' : '') + '" d="M' + a.x.toFixed(1) + ',' + a.y.toFixed(1) +
         ' Q' + qx.toFixed(1) + ',' + qy.toFixed(1) + ' ' + b.x.toFixed(1) + ',' + b.y.toFixed(1) + '"' +
         ' fill="none" stroke="' + col + '" stroke-width="' + (sure ? 2.2 : 1.7) + '"' +
-        ' stroke-opacity="' + op + '"' + (h.trust === 'guess' ? ' stroke-dasharray="5 4"' : '') +
-        ' marker-end="url(#arw-' + (sure ? 'sure' : 'likely') + ')"/>');
+        ' stroke-opacity="' + op + '"' + (e.trust === 'guess' ? ' stroke-dasharray="5 4"' : '') +
+        ' marker-end="url(#' + (e.inherited ? 'arw-inherit' : sure ? 'arw-sure' : 'arw-likely') + ')"/>');
     });
 
     list.forEach(function (p) {
@@ -921,10 +1037,14 @@
       var stroke = isMe ? '#fbbf24' : out2 ? '#ff4d5a' : '#7f93aa';
       var op = isLit(p.id) ? 1 : 0.2;
       var r = isMe ? 15 : 12;
-      var tg = huntsFrom(p.id);
-      var huntText = tg.length
-        ? ' · hunting ' + tg.map(function (h) { return pname(h.target) + (h.trust === 'sure' ? '' : ' (' + trustLabel(h.trust) + ')'); }).join(', ')
-        : '';
+      var eff = res.byId[p.id] || { id: '' };
+      var huntText = '';
+      if (out2) huntText = ' · eliminated, no line out';
+      else if (eff.id) {
+        huntText = ' · hunting ' + pname(eff.id) + (eff.inherited
+          ? ' (inherited after eliminating ' + pname(eff.viaVictim) + ')'
+          : (eff.trust === 'sure' ? '' : ' (' + trustLabel(eff.trust) + ')'));
+      }
       out.push('<g class="web-node' + (isMe ? ' is-me' : '') + '" opacity="' + op + '">' +
         '<title>' + esc(p.name) + (out2 ? ' — eliminated' : ' — in play') + (isMe ? ' (you)' : '') + esc(huntText) +
         (noteFor(p.id) ? ' · note: ' + esc(noteFor(p.id)) : '') + '</title>' +
@@ -953,9 +1073,10 @@
           esc(nm) + '</text>');
       }
     });
-    var links = state.hunts.length;
-    var risk = meId() ? riskSummary() : null;
-    var cap1 = links ? links + (links === 1 ? ' link' : ' links') : 'no links yet';
+    var links = edges.length;
+    var inh = edges.filter(function (e) { return e.inherited; }).length;
+    var risk = meId() ? riskSummary(res) : null;
+    var cap1 = links ? links + (links === 1 ? ' line' : ' lines') + (inh ? ' · ' + inh + ' inherited' : '') : 'no links yet';
     var cap2 = risk && risk.now.length ? risk.now.length + ' pointed at you' : (meId() ? 'nobody pointed at you' : 'pick who you are');
     out.push('<text x="' + C + '" y="' + (CY - 6) + '" text-anchor="middle" fill="#5b6b7f" font-size="13" font-weight="600">' + esc(cap1) + '</text>');
     out.push('<text x="' + C + '" y="' + (CY + 14) + '" text-anchor="middle" fill="' + (risk && risk.now.length ? '#ff8d96' : '#4b5a6b') + '" font-size="12">' + esc(cap2) + '</text>');
@@ -994,14 +1115,26 @@
     $('#hunt-source').value = keep.source || 'me';
     meSel.value = meId();
 
+    var res = resolveTargets();
     var rows = sortHunts(state.hunts, 'hunter');
     $('#hunt-list').innerHTML = rows.length ? rows.map(function (h) {
       var src = (!h.source || h.source === 'me') ? 'From the game' : 'Told by ' + esc(pname(h.source));
+      var eff = res.byId[h.hunter] || null;
+      var note = '';
+      if (eff && eff.inherited && eff.viaVictim) {
+        note = eff.id === h.target
+          ? '<div class="item-sub think-note">Inherited: now hunting ' + esc(pname(eff.id)) +
+            ' after eliminating ' + esc(pname(eff.viaVictim)) + '.</div>'
+          : '<div class="item-sub think-note">Not their target any more: they inherited ' +
+            esc(pname(eff.id)) + ' from ' + esc(pname(eff.viaVictim)) + '.</div>';
+      }
       return '<li class="item" data-hunt="' + h.id + '" tabindex="0">' +
         '<div class="item-body">' +
         '<div class="item-title"><span>' + esc(pname(h.hunter)) + ' → ' + esc(pname(h.target)) + '</span>' +
+        (eff && eff.inherited && eff.id === h.target ? '<span class="pill inherit">inherited</span>' : '') +
         '<span class="pill ' + esc(h.trust || 'likely') + '">' + esc(trustLabel(h.trust)) + '</span></div>' +
         '<div class="item-sub">' + src + (h.intel ? ' · ' + esc(h.intel) : '') + '</div>' +
+        note +
         '</div>' +
         '<div class="item-actions"><button class="item-delete" data-del-hunt="' + h.id + '" title="Delete" aria-label="Delete assignment">✕</button></div>' +
         '</li>';
@@ -1019,7 +1152,7 @@
     if (!meId()) {
       box.innerHTML = '<div class="think-line">Pick who you are and this reads out who is pointed at you.</div>';
     } else {
-      var r = riskSummary();
+      var r = riskSummary(res);
       var names = function (arr) {
         return arr.map(function (x) {
           return esc(pname(x.id)) + ' <span class="pill ' + esc(x.trust) + '">' + esc(trustLabel(x.trust)) + '</span>';
@@ -1034,19 +1167,22 @@
       box.innerHTML = html;
     }
 
-    renderPlayerPanel();
+    renderPlayerPanel(res);
 
     var k = $('#pred-killer').value, v = $('#pred-victim').value;
     $('#pred-killer').innerHTML = opts;
     $('#pred-victim').innerHTML = opts;
     if (k) $('#pred-killer').value = k;
     if (v) $('#pred-victim').value = v;
+
+    if ($('#think-history') && !$('#think-history').hidden) renderHistory();
   }
 
   /* one player at a time: their note, their possible targets, their possible hunters */
-  function renderPlayerPanel() {
+  function renderPlayerPanel(res) {
     var sel = $('#pp-player');
     if (!sel) return;
+    res = res || resolveTargets();
     var want = sel.value || meId() || (state.players[0] && state.players[0].id) || '';
     sel.innerHTML = state.players.length
       ? state.players.slice().sort(byName).map(function (p) {
@@ -1073,6 +1209,20 @@
 
     var tg = id ? sortHunts(huntsFrom(id), 'target') : [];
     var hu = id ? sortHunts(huntsTo(id), 'hunter') : [];
+    var effEl = $('#pp-effective');
+    if (effEl) {
+      var eff = id ? (res.byId[id] || null) : null;
+      if (!id) effEl.innerHTML = '';
+      else if (!isAlive(id)) effEl.innerHTML = '<span class="think-note">Eliminated, so nothing comes out of them: their target passed to whoever took them out.</span>';
+      else if (eff && eff.id) {
+        effEl.innerHTML = 'Hunting now: <b>' + esc(pname(eff.id)) + '</b> ' + (eff.inherited
+          ? '<span class="pill inherit">inherited</span> <span class="think-note">after eliminating ' +
+            esc(pname(eff.viaVictim)) + (eff.hops > 1 ? ', ' + eff.hops + ' eliminations down the chain' : '') + '</span>'
+          : '<span class="think-note">as assigned</span>');
+      } else {
+        effEl.innerHTML = '<span class="think-note">No target known for them.</span>';
+      }
+    }
     var tl = $('#pp-targets'), hl = $('#pp-hunters');
     if (tl) tl.innerHTML = !id ? emptyRow('Pick a player first.')
       : tg.length ? tg.map(function (h) { return edgeRow(h, h.target); }).join('')
@@ -1085,31 +1235,6 @@
     if (hc) hc.textContent = hu.length ? hu.length + (hu.length === 1 ? ' candidate' : ' candidates') : '';
   }
 
-  /* every candidate the victim's target set opens up, level by level */
-  function inheritLevels(killer, victim, maxDepth) {
-    var levels = [], seen = {};
-    seen[victim] = 1;
-    var frontier = huntsFrom(victim).map(function (h) { return { id: h.target, trust: h.trust || 'likely' }; });
-    var d = 0;
-    while (frontier.length && d < maxDepth) {
-      d++;
-      var items = [];
-      frontier.forEach(function (it) {
-        if (seen[it.id]) return;
-        seen[it.id] = 1;
-        items.push(it);
-      });
-      if (!items.length) break;
-      levels.push({ d: d, items: items });
-      var nxt = [];
-      items.forEach(function (it) {
-        huntsFrom(it.id).forEach(function (h) { nxt.push({ id: h.target, trust: h.trust || 'likely' }); });
-      });
-      frontier = nxt;
-    }
-    return levels;
-  }
-
   function runPrediction() {
     var killer = $('#pred-killer').value, victim = $('#pred-victim').value;
     var out = $('#pred-out');
@@ -1120,30 +1245,170 @@
     if (!killer || !victim) { out.innerHTML = plain('', 'Pick who is eliminating whom.'); return; }
     if (killer === victim) { out.innerHTML = plain('', 'A player cannot eliminate themselves.'); return; }
     var me = meId();
+    var before = resolveTargets();
+    /* the what-if runs on the same resolver as the web: add the kill, read the board back */
+    var simKill = { id: 'what-if', by: pname(killer), target: pname(victim), date: '9999-12-31', confirmed: true, place: '', method: '' };
+    var after = resolveTargets(simKill);
+    var was = before.byId[victim] || { id: '' };
+    var nowT = after.byId[killer] || { id: '' };
     var html = plain('is-start', pname(killer) + ' eliminates ' + pname(victim) + '.');
-    var levels = inheritLevels(killer, victim, 3);
-    if (!levels.length) {
-      html += plain('', pname(victim) + ' has no target recorded, so ' + pname(killer) + ' inherits nothing and keeps their own target.');
-      out.innerHTML = html; return;
+
+    if (!was.id) {
+      html += plain('', pname(victim) + ' has no target recorded, so ' + pname(killer) + ' inherits nothing' +
+        (nowT.id ? ' and keeps ' + pname(nowT.id) + '.' : '.'));
+    } else if (nowT.inherited && nowT.viaVictim === victim) {
+      html += plain('', pname(killer) + ' takes over ' + pname(victim) + "'s target: " + pname(nowT.id) +
+        ' (' + trustLabel(nowT.trust) + ').');
+    } else {
+      html += plain('', 'The chain closes on itself: ' + pname(killer) + ' would keep ' +
+        (nowT.id ? pname(nowT.id) : 'no target') + '.');
     }
-    var reaches = 0;
-    levels.forEach(function (lv) {
-      var label = lv.d === 1
-        ? pname(killer) + ' takes over ' + pname(victim) + "'s target"
-        : lv.d === 2
-          ? 'If whoever that is gets eliminated in turn, they take over'
-          : 'Another elimination after that would take over';
-      var hasMe = me && lv.items.some(function (it) { return it.id === me; });
-      if (hasMe && !reaches) reaches = lv.d;
-      var loops = lv.items.some(function (it) { return it.id === killer; });
-      var list = lv.items.map(function (it) {
-        return esc(pname(it.id)) + ' <span class="pill ' + esc(it.trust) + '">' + esc(trustLabel(it.trust)) + '</span>' +
-          (it.id === killer ? ' <span class="think-note">(back to where the chain started)</span>' : '');
-      }).join(', ');
-      html += step(hasMe ? 'is-danger' : '', label + ': ' + list + '.' + (hasMe ? ' That is you.' : loops ? ' The chain has come back round to ' + esc(pname(killer)) + '.' : ''));
-    });
-    if (!reaches) html += plain('', 'Followed all the way through, none of those chains points at you.');
+
+    /* the chain that target opens up, one elimination at a time */
+    var seen = {}; seen[killer] = 1; seen[victim] = 1;
+    var cur = nowT.id, d = 0;
+    while (cur && !seen[cur] && d < 3) {
+      seen[cur] = 1;
+      var row = after.byId[cur] || { id: '' };
+      var hasMe = me && cur === me;
+      html += step(hasMe ? 'is-danger' : '', (d === 0
+        ? pname(killer) + ' is now hunting'
+        : 'If that one goes out in turn, their killer takes over') + ': ' + esc(pname(cur)) +
+        ' <span class="pill ' + esc(row.trust || 'likely') + '">' + esc(trustLabel(row.trust || 'likely')) + '</span>.' +
+        (hasMe ? ' That is you.' : ''));
+      cur = row.id && !seen[row.id] ? row.id : '';
+      d++;
+    }
+
+    if (me) {
+      var rb = riskSummary(before), ra = riskSummary(after);
+      var names = function (arr) { return arr.map(function (x) { return pname(x.id); }).join(', '); };
+      var has = function (arr, id) { return arr.some(function (x) { return x.id === id; }); };
+      var gained = ra.now.filter(function (x) { return !has(rb.now, x.id); });
+      var lost = rb.now.filter(function (x) { return !has(ra.now, x.id); });
+      if (!ra.now.length) html += plain('', 'After that kill, nobody is pointed at you.');
+      else html += plain(gained.length ? 'is-danger' : '', 'After that kill, pointed at you: ' + names(ra.now) + '.');
+      if (gained.length) html += plain('is-danger', 'New after this kill: ' + names(gained) + '.');
+      if (lost.length) html += plain('', 'No longer pointed at you: ' + names(lost) + '.');
+    }
     out.innerHTML = html;
+  }
+
+  /* ---------------- history: who had who, and when ----------------
+     Rebuilt from the kill dates and the assignments already on the board, so nothing extra has to
+     be logged and nothing extra has to be stored in the sheet. */
+
+  var histPick = null;            /* null = now, otherwise how many eliminations in */
+
+  function histSteps() {
+    var steps = [{ n: 0, label: 'Start — before any elimination', date: '', kill: null }];
+    killTimeline().forEach(function (k, i) {
+      steps.push({
+        n: i + 1,
+        label: (killStamp(k) || 'date not recorded') + ' · ' + String(k.by) + ' eliminated ' + String(k.target),
+        date: killStamp(k),
+        kill: k
+      });
+    });
+    return steps;
+  }
+
+  /* the players a point in the round has already taken out */
+  function outAt(n) {
+    var gone = {};
+    killTimeline().slice(0, n).forEach(function (k) {
+      var v = playerByName(k.target);
+      if (v) gone[v.id] = k;
+    });
+    return gone;
+  }
+
+  function renderHistory() {
+    var box = $('#think-history');
+    if (!box) return;
+    var steps = histSteps();
+    var total = steps.length - 1;
+    if (histPick === null || histPick > total) histPick = total;
+    if (histPick < 0) histPick = 0;
+    var step = steps[histPick];
+
+    var sel = $('#hist-step');
+    if (sel) {
+      sel.innerHTML = steps.map(function (s, i) {
+        return '<option value="' + i + '">' + esc(s.label) + '</option>';
+      }).join('');
+      sel.value = String(histPick);
+    }
+    var range = $('#hist-range');
+    if (range) { range.max = String(total); range.value = String(histPick); }
+    var dateEl = $('#hist-date');
+    if (dateEl) dateEl.value = step.date || '';
+    var posEl = $('#hist-pos');
+    if (posEl) posEl.textContent = histPick + ' of ' + total + (total === 1 ? ' elimination' : ' eliminations');
+
+    var res = resolveTargets(null, histPick);
+    var prev = histPick > 0 ? resolveTargets(null, histPick - 1) : null;
+    var gone = outAt(histPick);
+
+    var lines = [];
+    if (!histPick) {
+      lines.push('Nothing has happened yet: every target below is the one they were handed at the start.');
+    } else {
+      var k = step.kill;
+      var victim = playerByName(k.target);
+      var killer = playerByName(k.by);
+      lines.push('<b>' + esc(String(k.by)) + '</b> eliminated <b>' + esc(String(k.target)) + '</b>' +
+        (killStamp(k) ? ' on ' + esc(killStamp(k)) : '') + '.');
+      if (!victim) lines.push('They are not on the board, so nobody inherited from them here.');
+      else if (!killer) lines.push('The eliminator is not on the board, so nothing was passed on here.');
+      else {
+        var got = res.byId[killer.id];
+        var had = prev.byId[killer.id];
+        if (got && got.id && got.inherited) {
+          lines.push(esc(pname(killer.id)) + ' picked up <b>' + esc(pname(got.id)) + '</b>' +
+            (had && had.id && had.id !== got.id ? ', replacing ' + esc(pname(had.id)) : '') + '.');
+        } else {
+          lines.push(esc(pname(killer.id)) + ' inherited nothing: ' + esc(String(k.target)) + ' had no target recorded.');
+        }
+      }
+      var moved = state.players.filter(function (p) {
+        var a = prev.byId[p.id] || { id: '' }, b = res.byId[p.id] || { id: '' };
+        return a.id !== b.id;
+      });
+      lines.push(moved.length
+        ? 'Targets that moved: ' + moved.map(function (p) {
+            var b = res.byId[p.id];
+            return esc(p.name) + ' → ' + (b && b.id ? esc(pname(b.id)) : 'nobody');
+          }).join(', ') + '.'
+        : 'No other target moved at this one.');
+    }
+    var sum = $('#hist-summary');
+    if (sum) sum.innerHTML = lines.map(function (t) { return '<div class="think-line">' + t + '</div>'; }).join('');
+
+    var rows = state.players.slice().sort(byName).map(function (p) {
+      var t = res.byId[p.id] || { id: '' };
+      var wasT = prev ? (prev.byId[p.id] || { id: '' }) : null;
+      var out = !!gone[p.id] || (histPick === total && p.status === 'out');
+      var movedNow = wasT && wasT.id !== t.id;
+      var sub;
+      if (!t.id) sub = out ? 'Out of the round, and no target of theirs was ever recorded.' : 'No target known.';
+      else sub = (out ? 'Was hunting ' : 'Hunting ') + '<b>' + esc(pname(t.id)) + '</b>' +
+        (t.inherited ? ' <span class="pill inherit">inherited</span> <span class="think-note">from eliminating ' +
+          esc(pname(t.viaVictim)) + '</span>' : '');
+      return '<li class="item hist-row' + (movedNow ? ' is-changed' : '') + '">' +
+        '<div class="item-body">' +
+        '<div class="item-title"><span>' + esc(p.name) + (p.id === meId() ? ' (you)' : '') + '</span>' +
+        '<span class="pill ' + (out ? 'out' : 'zone') + '">' + (out ? 'out' : 'in play') + '</span></div>' +
+        '<div class="item-sub">' + sub + '</div>' +
+        '</div></li>';
+    });
+    var listEl = $('#hist-rows');
+    if (listEl) listEl.innerHTML = rows.length ? rows.join('') : emptyRow('No players on the board yet.');
+
+    var noteEl = $('#hist-note');
+    if (noteEl) noteEl.textContent = total
+      ? 'Rebuilt from the kill dates. Only eliminations carry a date, so an earlier point rolls back who was out and who inherited; the assignments themselves are the ones on the board now.'
+      : 'No confirmed kills yet, so every point in the round looks the same.';
   }
 
   function setThinkingFull(on) {
@@ -1251,6 +1516,41 @@
 
     $('#pred-run').addEventListener('click', runPrediction);
     $('#web-focus').addEventListener('change', renderWeb);
+
+    /* history: open it, then scrub it by elimination or by date */
+    var histBtn = $('#btn-history');
+    if (histBtn) histBtn.addEventListener('click', function () {
+      var box = $('#think-history');
+      box.hidden = !box.hidden;
+      histBtn.setAttribute('aria-pressed', box.hidden ? 'false' : 'true');
+      histBtn.textContent = box.hidden ? 'History' : 'Hide history';
+      if (!box.hidden) renderHistory();
+    });
+    if ($('#btn-history-close')) $('#btn-history-close').addEventListener('click', function () {
+      $('#think-history').hidden = true;
+      histBtn.setAttribute('aria-pressed', 'false');
+      histBtn.textContent = 'History';
+    });
+    if ($('#hist-step')) {
+      var setPick = function (v) { histPick = Math.max(0, parseInt(v, 10) || 0); renderHistory(); };
+      $('#hist-step').addEventListener('change', function (e) { setPick(e.target.value); });
+      $('#hist-range').addEventListener('input', function (e) { setPick(e.target.value); });
+      $('#hist-prev').addEventListener('click', function () {
+        var t = histSteps().length - 1;
+        setPick((histPick === null ? t : histPick) - 1);
+      });
+      $('#hist-next').addEventListener('click', function () {
+        var t = histSteps().length - 1;
+        setPick((histPick === null ? t : histPick) + 1);
+      });
+      $('#hist-date').addEventListener('change', function (e) {
+        var v = e.target.value;
+        if (!v) return;
+        var pick = 0;
+        histSteps().forEach(function (s, i) { if (s.date && s.date <= v) pick = i; });
+        setPick(pick);
+      });
+    }
   }
 
   /* ---------------- summary ---------------- */
@@ -1321,13 +1621,17 @@
       });
       L2.push('');
       L2.push('CANDIDATES BY PLAYER:');
+      var resS = resolveTargets();
       var withEdges = state.players.filter(function (p) { return huntsFrom(p.id).length || huntsTo(p.id).length; })
         .sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
       if (!withEdges.length) L2.push('  (none)');
       withEdges.forEach(function (p) {
+        var eff = resS.byId[p.id] || { id: '' };
         var tg = sortHunts(huntsFrom(p.id), 'target').map(function (h) { return pname(h.target) + ' (' + (h.trust || 'likely') + ')'; });
         var hu = sortHunts(huntsTo(p.id), 'hunter').map(function (h) { return pname(h.hunter) + ' (' + (h.trust || 'likely') + ')'; });
-        L2.push('  - ' + p.name + ' — targets: ' + (tg.length ? tg.join(', ') : 'none') +
+        L2.push('  - ' + p.name + (p.status === 'out' ? ' (out)' : '') + ' — hunting ' +
+          (eff.id ? pname(eff.id) + (eff.inherited ? ' (inherited after eliminating ' + pname(eff.viaVictim) + ')' : '') : 'nobody known') +
+          ' · candidates: ' + (tg.length ? tg.join(', ') : 'none') +
           ' · hunters: ' + (hu.length ? hu.join(', ') : 'none'));
       });
       if (meId()) {
