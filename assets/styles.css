@@ -528,3 +528,11 @@ body.thinking-full .think-head:first-child{margin-top:0}
 .gap-row.is-likely .item-title span:first-child{color:#fde68a;font-weight:700}
 .gap-why{font-size:11px}
 .gap-known-line.is-likely{border-left:2px solid var(--warn);padding-left:9px}
+.pill.sure{color:#7ff0c4;border-color:rgba(52,211,153,.45);background:var(--zone-soft)}
+.pill.unrated{color:#7f8d9e;border-color:#243040;background:#141b24}
+.pill.impossible{color:#ff9aa2;border-color:rgba(255,77,90,.4);background:var(--accent-soft)}
+.gap-row.is-unlikely{opacity:.55}
+.gap-verdict{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted-2);margin-top:4px}
+.gap-verdict select{font-size:11px;padding:2px 6px;background:var(--bg-elev);color:var(--text);border:1px solid var(--line);border-radius:6px}
+.gap-known-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.gap-ruled-btn{margin-left:6px}
