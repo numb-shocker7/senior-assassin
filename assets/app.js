@@ -806,10 +806,10 @@
   function huntsTo(id) { return state.hunts.filter(function (h) { return h.target === id; }); }
   function noteFor(id) { return (state.playerNotes && state.playerNotes[id]) || ''; }
   var TRUST_RANK = { sure: 0, likely: 1, guess: 2, unlikely: 3, impossible: 4 };
-  var WEAK_TRUST = { unlikely: 1, impossible: 1 };
+  var WEAK_TRUST = { unlikely: 1, impossible: 1, guess: 1 };   /* anything off the old scale draws nothing */
   function trustLabel(t) {
     return t === 'sure' ? 'sure' : t === 'unlikely' ? 'unlikely' : t === 'impossible' ? 'impossible'
-      : t === 'guess' ? 'suspected' : 'likely';
+      : t === 'guess' ? 'unlikely' : 'likely';
   }
   function byName(a, b) { return pname(a).localeCompare(pname(b)); }
 
