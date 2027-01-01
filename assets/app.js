@@ -1024,6 +1024,18 @@
 
     var lit = focusId ? reachFrom(focusId, 12, res) : null;
     var isLit = function (id) { return !focusId || lit[id]; };
+    /* when the gap panel is focused on a player, only their own two lines stay bright */
+    var spot = gapFocus ? ((($('#gap-player') || {}).value) || '') : '';
+    var spotNear = {};
+    if (spot) {
+      spotNear[spot] = 1;
+      if (res.byId[spot] && res.byId[spot].id) spotNear[res.byId[spot].id] = 1;
+      (res.latest[spot] || {});
+      state.players.forEach(function (p) {
+        var t = res.byId[p.id];
+        if (t && t.id === spot) spotNear[p.id] = 1;
+      });
+    }
 
     var out = [];
     out.push('<defs>' +
@@ -1042,6 +1054,7 @@
       var sure = e.trust === 'sure';
       var col = e.inherited ? '#38bdf8' : sure ? '#34d399' : '#f59e0b';
       var op = isLit(e.hunter) && isLit(e.target) ? 0.95 : 0.14;
+      if (spot) op = (e.hunter === spot || e.target === spot) ? 0.98 : 0.05;
       var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       var bend = 0.18;
       var qx = mx + (C - mx) * bend, qy = my + (CY - my) * bend;
@@ -1059,6 +1072,7 @@
       var fill = isMe ? '#3a2f10' : out2 ? '#3a1a1f' : '#1c2734';
       var stroke = isMe ? '#fbbf24' : out2 ? '#ff4d5a' : '#7f93aa';
       var op = isLit(p.id) ? 1 : 0.2;
+      if (spot) op = spotNear[p.id] ? 1 : 0.16;
       var r = isMe ? 15 : 12;
       var eff = res.byId[p.id] || { id: '' };
       var huntText = '';
@@ -1354,6 +1368,7 @@
 
   var GAP_ORDER = { sure: 0, likely: 1, '': 2, unlikely: 3, impossible: 4 };
   var gapShowRuled = false;
+  var gapFocus = false;
 
   function gapState(subject, dir, candidate, derived) {
     return getVerdict(subject, dir, candidate) || derived || '';
@@ -1369,13 +1384,15 @@
       esc(subject + '>' + dir + '>' + candidate) + '">' + opts + '</select></label></div>';
   }
 
+  var STATE_WORD = { sure: 'sure', likely: 'uncertain', unlikely: 'unlikely', impossible: 'impossible', '': 'unrated' };
+
   function gapRow(e, subject, dir) {
     var eff = e.eff;
-    var cls = 'item gap-row v-' + (eff || 'none') +
-      (eff === 'sure' || eff === 'likely' ? ' is-likely' : '') + (eff === 'unlikely' ? ' is-unlikely' : '');
-    return '<li class="' + cls + '"><div class="item-body">' +
-      '<div class="item-title"><span>' + esc(e.p.name) + '</span>' +
-      (eff ? '<span class="pill ' + esc(eff) + '">' + esc(eff) + '</span>' : '<span class="pill unrated">unrated</span>') +
+    var word = STATE_WORD[eff] || 'unrated';
+    return '<li class="item gap-row v-' + (eff || 'none') + (eff === 'unlikely' || eff === 'impossible' ? ' is-ruled' : '') + '">' +
+      '<div class="item-body">' +
+      '<div class="item-title"><span class="gap-name s-' + esc(eff || 'none') + '">' + esc(e.p.name) + '</span>' +
+      '<span class="pill ' + esc(eff || 'unrated') + '">' + esc(word) + '</span>' +
       (e.p.id === meId() ? '<span class="pill you">you</span>' : '') + '</div>' +
       '<div class="item-sub">' + esc(e.note) + '</div>' +
       (e.rank && e.rank.why.length ? '<div class="item-sub gap-why">' + esc(e.rank.why.join(', ')) + '</div>' : '') +
@@ -1383,25 +1400,62 @@
       '</div></li>';
   }
 
-  /* the four states decide the answer: one sure name is the answer, more than one is a conflict,
-     none falls back to the pool of unknowns, ordered sure > likely > unrated > unlikely,
-     with impossible kept out of the pool entirely */
-  function resolveSide(entries, subject, dir) {
-    var list = entries.map(function (e) {
-      return Object.assign({}, e, { eff: gapState(subject, dir, e.p.id, e.derived || '') });
+  /* the four states decide the answer: one sure name is the answer, more than one is a conflict.
+     Main area: sure (as the answer) then likely ("uncertain") then unrated.
+     Separate ruled-out area: unlikely ("unlikely") then impossible ("impossible"). */
+  function paintSide(o) {
+    var list = o.entries.map(function (e) {
+      return Object.assign({}, e, { eff: gapState(o.subject, o.dir, e.p.id, e.derived || '') });
     });
-    var sures = list.filter(function (e) { return e.eff === 'sure'; });
-    var ruled = list.filter(function (e) { return e.eff === 'impossible'; });
-    var pool = list.filter(function (e) { return e.eff !== 'impossible'; });
-    pool.sort(function (a, b) {
-      var d = (GAP_ORDER[a.eff] == null ? 2 : GAP_ORDER[a.eff]) - (GAP_ORDER[b.eff] == null ? 2 : GAP_ORDER[b.eff]);
+    var order = { sure: 0, likely: 1, '': 2, unlikely: 3, impossible: 4 };
+    list.sort(function (a, b) {
+      var d = order[a.eff] - order[b.eff];
       if (d !== 0) return d;
       var sa = a.rank ? a.rank.score : -1, sb = b.rank ? b.rank.score : -1;
       if (sb !== sa) return sb - sa;
       return pname(a.p.id).localeCompare(pname(b.p.id));
     });
-    var flat = list.every(function (e) { return !e.rank || e.rank.score === 0; });
-    return { sures: sures, pool: pool, ruled: ruled, flat: flat };
+    var sures = list.filter(function (e) { return e.eff === 'sure'; });
+    var likely = list.filter(function (e) { return e.eff === 'likely'; });
+    var unrated = list.filter(function (e) { return !e.eff; });
+    var unlikely = list.filter(function (e) { return e.eff === 'unlikely'; });
+    var impossible = list.filter(function (e) { return e.eff === 'impossible'; });
+
+    if (o.headEl) {
+      o.headEl.innerHTML = o.headText + (sures.length
+        ? (sures.length > 1 ? ' <span class="pill impossible">conflict</span>' : ' <span class="pill sure">sure</span>')
+        : ' <span class="pill guess">not known</span>');
+    }
+    if (o.countEl) {
+      o.countEl.textContent = sures.length
+        ? (sures.length === 1 ? '1 name' : sures.length + ' names, conflicting')
+        : (likely.length + unrated.length) + (likely.length + unrated.length === 1 ? ' candidate' : ' candidates');
+    }
+
+    if (o.knownEl) {
+      o.knownEl.innerHTML = sures.length
+        ? sures.map(function (e) {
+            return '<div class="think-line gap-known-line is-likely">' + o.answer(e) + ' <span class="pill sure">sure</span>' +
+              ' <span class="think-note">' + esc(e.note.replace(/^Recorded: /, '')) + '</span>' +
+              verdictSelect(o.subject, o.dir, e.p.id, e.derived) + '</div>';
+          }).join('') + (sures.length > 1
+            ? '<div class="think-line think-note">More than one name is marked sure, and only one of them can be true. Change one of them.</div>'
+            : '')
+        : '<div class="think-line think-note">' + esc(o.emptyKnown) + '</div>';
+    }
+
+    if (o.listEl) {
+      var main = likely.concat(unrated);
+      o.listEl.innerHTML = main.length
+        ? main.map(function (e) { return gapRow(e, o.subject, o.dir); }).join('')
+        : emptyRow(o.emptyMain);
+    }
+    if (o.ruledEl) {
+      var ruled = unlikely.concat(impossible);
+      o.ruledEl.innerHTML = ruled.map(function (e) { return gapRow(e, o.subject, o.dir); }).join('');
+      if (o.ruledHeadEl) o.ruledHeadEl.hidden = !ruled.length;
+    }
+    return { sures: sures.length, open: likely.length + unrated.length, ruled: unlikely.length + impossible.length };
   }
 
   function renderGaps(res) {
@@ -1446,92 +1500,31 @@
       var rank = candidateScore(p, x, g.noTarget.length);
       hEntries.push({ p: p, rank: rank, derived: rank.score >= 4 ? 'likely' : '', note: 'No target recorded for them.' });
     });
-    var H = resolveSide(hEntries, id, 'hunter');
-
-    if (H.sures.length) {
-      if (hHead) hHead.innerHTML = 'Who is hunting ' + esc(them) +
-        (H.sures.length > 1 ? ' <span class="pill impossible">conflict</span>' : ' <span class="pill sure">sure</span>');
-      if (hcEl) hcEl.textContent = H.sures.length === 1 ? '1 name' : H.sures.length + ' names, conflicting';
-      if (hk) hk.innerHTML = H.sures.map(function (e) {
-        return '<div class="think-line gap-known-line is-likely"><b>' + esc(e.p.id === me ? 'You' : e.p.name) + '</b> ' +
-          (e.p.id === me ? 'are' : 'is') + ' hunting ' + esc(them) + ' <span class="pill sure">sure</span>' +
-          ' <span class="think-note">' + esc(e.note.replace(/^Recorded: /, '')) + '</span>' +
-          verdictSelect(id, 'hunter', e.p.id, e.derived) + '</div>';
-      }).join('') + (H.sures.length > 1
-        ? '<div class="think-line think-note">More than one name is marked sure, and only one of them can be true. Change one of them.</div>'
-        : '');
-      if (hl) {
-        var hRest = H.pool.filter(function (e) { return e.eff !== 'sure'; }).concat(gapShowRuled ? H.ruled : []);
-        hl.innerHTML = hRest.length
-          ? '<li class="item list-head"><div class="item-body"><div class="item-sub">Everyone else in the pool, in case that sure is wrong:</div></div></li>' +
-            hRest.map(function (e) { return gapRow(e, id, 'hunter'); }).join('')
-          : '';
+    var H = paintSide({
+      subject: id, dir: 'hunter', entries: hEntries, them: them, name: name, isMe: isMe,
+      headText: 'Who is hunting ' + esc(them),
+      headEl: hHead, countEl: hcEl, knownEl: hk, listEl: hl,
+      ruledEl: $('#gap-hunters-ruled'), ruledHeadEl: $('#gap-hunter-ruled-head'),
+      emptyKnown: 'No name is marked sure yet. Likely and unrated names sit below.',
+      emptyMain: 'Nobody is left in this pool: everyone else is ruled out.',
+      answer: function (e) {
+        return '<b class="gap-name s-sure">' + esc(e.p.id === me ? 'You' : e.p.name) + '</b> ' +
+          (e.p.id === me ? 'are' : 'is') + ' hunting ' + esc(them);
       }
-    } else {
-      if (hHead) hHead.innerHTML = 'Who could be hunting ' + esc(them) + ' <span class="pill guess">not known</span>';
-      if (hcEl) hcEl.textContent = H.pool.length + (H.pool.length === 1 ? ' candidate' : ' candidates') +
-        (H.ruled.length ? ' · ' + H.ruled.length + ' ruled out' : '');
-      if (hk) hk.innerHTML = '<div class="think-line think-note">No name is marked sure yet, so this is the pool of unknowns, ordered by state.</div>';
-      if (hl) {
-        var hShow = H.pool.concat(gapShowRuled ? H.ruled : []);
-        hl.innerHTML = hShow.length
-          ? hShow.map(function (e) { return gapRow(e, id, 'hunter'); }).join('') +
-            (H.flat && H.pool.length ? '<li class="item list-empty"><div class="item-body"><div class="item-sub">Nothing on the board separates these names yet, so they are in alphabetical order.</div></div></li>' : '')
-          : emptyRow('Nobody is left in this pool: every other living player is accounted for or ruled out.');
-      }
-    }
-
-    /* ---- target side ---- */
-    var t = g.res.byId[id] || { id: '' };
-    var tEntries = [];
-    var tSeen = {};
-    if (t.id && findPlayer(t.id)) {
-      tSeen[t.id] = 1;
-      tEntries.push({
-        p: findPlayer(t.id), rank: null, derived: trustToLabel(t.trust),
-        note: 'Recorded: ' + sourceNote(t.source) + (t.inherited ? ', inherited after eliminating ' + pname(t.viaVictim) : '')
-      });
-    }
-    g.noHunter.forEach(function (p) {
-      if (tSeen[p.id]) return;
-      tSeen[p.id] = 1;
-      var rank = candidateScore(p, x, g.noHunter.length);
-      tEntries.push({ p: p, rank: rank, derived: rank.score >= 4 ? 'likely' : '', note: 'Nobody is recorded as hunting them.' });
     });
-    var T = resolveSide(tEntries, id, 'target');
 
-    if (T.sures.length) {
-      if (tHead) tHead.innerHTML = 'Who ' + (isMe ? 'you are' : esc(name) + ' is') + ' hunting' +
-        (T.sures.length > 1 ? ' <span class="pill impossible">conflict</span>' : ' <span class="pill sure">sure</span>');
-      if (tcEl) tcEl.textContent = T.sures.length === 1 ? '1 name' : T.sures.length + ' names, conflicting';
-      if (tk) tk.innerHTML = T.sures.map(function (e) {
-        return '<div class="think-line gap-known-line is-likely"><b>' + esc(isMe ? 'You' : name) + '</b> ' + (isMe ? 'are' : 'is') +
-          ' hunting <b>' + esc(e.p.id === me ? 'you' : e.p.name) + '</b> <span class="pill sure">sure</span>' +
-          ' <span class="think-note">' + esc(e.note.replace(/^Recorded: /, '')) + '</span>' +
-          verdictSelect(id, 'target', e.p.id, e.derived) + '</div>';
-      }).join('') + (T.sures.length > 1
-        ? '<div class="think-line think-note">More than one name is marked sure, and only one of them can be true. Change one of them.</div>'
-        : '');
-      if (tl) {
-        var tRest = T.pool.filter(function (e) { return e.eff !== 'sure'; }).concat(gapShowRuled ? T.ruled : []);
-        tl.innerHTML = tRest.length
-          ? '<li class="item list-head"><div class="item-body"><div class="item-sub">Everyone else in the pool, in case that sure is wrong:</div></div></li>' +
-            tRest.map(function (e) { return gapRow(e, id, 'target'); }).join('')
-          : '';
+    var T = paintSide({
+      subject: id, dir: 'target', entries: tEntries, them: them, name: name, isMe: isMe,
+      headText: 'Who ' + (isMe ? 'you are' : esc(name) + ' is') + ' hunting',
+      headEl: tHead, countEl: tcEl, knownEl: tk, listEl: tl,
+      ruledEl: $('#gap-targets-ruled'), ruledHeadEl: $('#gap-target-ruled-head'),
+      emptyKnown: 'No name is marked sure yet. Likely and unrated names sit below.',
+      emptyMain: 'Nobody is left in this pool: everyone else is ruled out.',
+      answer: function (e) {
+        return '<b class="gap-name s-sure">' + esc(isMe ? 'You' : name) + '</b> ' + (isMe ? 'are' : 'is') +
+          ' hunting <b class="gap-name s-sure">' + esc(e.p.id === me ? 'you' : e.p.name) + '</b>';
       }
-    } else {
-      if (tHead) tHead.innerHTML = 'Who ' + (isMe ? 'you' : esc(name)) + ' could be hunting <span class="pill guess">not known</span>';
-      if (tcEl) tcEl.textContent = T.pool.length + (T.pool.length === 1 ? ' candidate' : ' candidates') +
-        (T.ruled.length ? ' · ' + T.ruled.length + ' ruled out' : '');
-      if (tk) tk.innerHTML = '<div class="think-line think-note">No name is marked sure yet, so this is the pool of unknowns, ordered by state.</div>';
-      if (tl) {
-        var tShow = T.pool.concat(gapShowRuled ? T.ruled : []);
-        tl.innerHTML = tShow.length
-          ? tShow.map(function (e) { return gapRow(e, id, 'target'); }).join('') +
-            (T.flat && T.pool.length ? '<li class="item list-empty"><div class="item-body"><div class="item-sub">Nothing on the board separates these names yet, so they are in alphabetical order.</div></div></li>' : '')
-          : emptyRow('Nobody is left in this pool: every other living player is accounted for or ruled out.');
-      }
-    }
+    });
 
     var noteEl = $('#gap-note');
     if (noteEl) {
@@ -1544,11 +1537,8 @@
         bits.push('No living players on the board yet.');
       }
       bits.push('States are saved with the board and sync like everything else. A sure name is the answer; impossible names stay out of the pool.');
-      var ruledTotal = H.ruled.length + T.ruled.length;
-      if (ruledTotal) {
-        bits.push('<button class="btn btn-sm gap-ruled-btn" type="button" id="gap-ruled-btn">' +
-          (gapShowRuled ? 'Hide' : 'Show') + ' ' + ruledTotal + ' ruled out</button>');
-      }
+      var ruledTotal = H.ruled + T.ruled;
+
       noteEl.innerHTML = bits.join(' ');
     }
   }
@@ -1847,9 +1837,15 @@
       if (!id || !findPlayer(id)) return;
       if ($('#gap-player')) $('#gap-player').value = id;
       if ($('#pp-player')) $('#pp-player').value = id;
+      gapFocus = true;
+      if ($('#gap-focus')) $('#gap-focus').checked = true;
       renderThinking();
     });
-    if ($('#gap-player')) $('#gap-player').addEventListener('change', function () { renderGaps(); });
+    if ($('#gap-player')) $('#gap-player').addEventListener('change', function () { renderGaps(); renderWeb(); });
+    if ($('#gap-focus')) $('#gap-focus').addEventListener('change', function (e) {
+      gapFocus = !!e.target.checked;
+      renderWeb();
+    });
 
     /* his four-state verdict on any name: saved with the board, so it syncs */
     function onVerdict(e) {
