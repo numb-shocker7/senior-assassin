@@ -1049,13 +1049,13 @@
 
     var out = [];
     out.push('<defs>' +
-      '<marker id="arw-sure" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
+      '<marker id="arw-sure" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
       '<path d="M0,0 L10,5 L0,10 z" fill="#34d399"/></marker>' +
-      '<marker id="arw-likely" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
+      '<marker id="arw-likely" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
       '<path d="M0,0 L10,5 L0,10 z" fill="#f59e0b"/></marker>' +
-      '<marker id="arw-inherit" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
+      '<marker id="arw-inherit" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
       '<path d="M0,0 L10,5 L0,10 z" fill="#38bdf8"/></marker>' +
-      '<marker id="arw-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
+      '<marker id="arw-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
       '<path d="M0,0 L10,5 L0,10 z" fill="#ff4d5a"/></marker>' +
       '</defs>');
 
@@ -1070,8 +1070,12 @@
       var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
       var bend = 0.18;
       var qx = mx + (C - mx) * bend, qy = my + (CY - my) * bend;
+      /* end short of the target circle, otherwise the arrowhead sits under it */
+      var vx = b.x - a.x, vy = b.y - a.y, vlen = Math.sqrt(vx * vx + vy * vy) || 1;
+      var rEnd = (e.target === me ? 15 : 12) + 5;
+      var ex = b.x - (vx / vlen) * rEnd, ey = b.y - (vy / vlen) * rEnd;
       out.push('<path class="web-edge' + (e.inherited ? ' is-inherited' : '') + '" d="M' + a.x.toFixed(1) + ',' + a.y.toFixed(1) +
-        ' Q' + qx.toFixed(1) + ',' + qy.toFixed(1) + ' ' + b.x.toFixed(1) + ',' + b.y.toFixed(1) + '"' +
+        ' Q' + qx.toFixed(1) + ',' + qy.toFixed(1) + ' ' + ex.toFixed(1) + ',' + ey.toFixed(1) + '"' +
         ' fill="none" stroke="' + col + '" stroke-width="' + (sure ? 2.2 : 1.7) + '"' +
         ' stroke-opacity="' + op + '"' + (e.trust === 'guess' ? ' stroke-dasharray="5 4"' : '') +
         ' marker-end="url(#' + (e.inherited ? 'arw-inherit' : sure ? 'arw-sure' : 'arw-likely') + ')"/>');
@@ -1098,8 +1102,11 @@
         if (!a || !b || e.from === e.to) return;
         var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
         var qx = mx + (C - mx) * 0.18, qy = my + (CY - my) * 0.18;
+        var vx = b.x - a.x, vy = b.y - a.y, vlen = Math.sqrt(vx * vx + vy * vy) || 1;
+        var rEnd = (e.to === me ? 15 : 12) + 4;
+        var ex = b.x - (vx / vlen) * rEnd, ey = b.y - (vy / vlen) * rEnd;
         out.push('<path class="web-edge is-ruled" d="M' + a.x.toFixed(1) + ',' + a.y.toFixed(1) +
-          ' Q' + qx.toFixed(1) + ',' + qy.toFixed(1) + ' ' + b.x.toFixed(1) + ',' + b.y.toFixed(1) + '"' +
+          ' Q' + qx.toFixed(1) + ',' + qy.toFixed(1) + ' ' + ex.toFixed(1) + ',' + ey.toFixed(1) + '"' +
           ' fill="none" stroke="#ff4d5a" stroke-width="1.3" stroke-opacity="0.45"' +
           ' stroke-dasharray="3 4"/>');
       });
