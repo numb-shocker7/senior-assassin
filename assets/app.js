@@ -805,8 +805,12 @@
   function huntsFrom(id) { return state.hunts.filter(function (h) { return h.hunter === id; }); }
   function huntsTo(id) { return state.hunts.filter(function (h) { return h.target === id; }); }
   function noteFor(id) { return (state.playerNotes && state.playerNotes[id]) || ''; }
-  var TRUST_RANK = { sure: 0, likely: 1, guess: 2 };
-  function trustLabel(t) { return t === 'sure' ? 'sure' : t === 'guess' ? 'guess' : 'suspected'; }
+  var TRUST_RANK = { sure: 0, likely: 1, guess: 2, unlikely: 3, impossible: 4 };
+  var WEAK_TRUST = { unlikely: 1, impossible: 1 };
+  function trustLabel(t) {
+    return t === 'sure' ? 'sure' : t === 'unlikely' ? 'unlikely' : t === 'impossible' ? 'impossible'
+      : t === 'guess' ? 'suspected' : 'likely';
+  }
   function byName(a, b) { return pname(a).localeCompare(pname(b)); }
 
   function sortHunts(list, key) {
@@ -863,6 +867,7 @@
   function ownHunt(id) {
     var best = null;
     huntsFrom(id).forEach(function (h) {
+      if (h.trust === 'impossible') return;
       var rank = TRUST_RANK[h.trust] == null ? 1 : TRUST_RANK[h.trust];
       if (!best || rank < best.rank) best = { id: h.target, trust: h.trust || 'likely', rank: rank, source: h.source || 'me' };
     });
@@ -928,6 +933,7 @@
       if (isOut) return;
       var t = res.byId[p.id];
       if (!t || !t.id || t.id === p.id || !findPlayer(t.id)) return;
+      if (WEAK_TRUST[t.trust]) return;
       out.push({ hunter: p.id, target: t.id, trust: t.trust || 'likely', inherited: !!t.inherited, viaVictim: t.viaVictim });
     });
     return out;
@@ -1095,7 +1101,7 @@
         out.push('<path class="web-edge is-ruled" d="M' + a.x.toFixed(1) + ',' + a.y.toFixed(1) +
           ' Q' + qx.toFixed(1) + ',' + qy.toFixed(1) + ' ' + b.x.toFixed(1) + ',' + b.y.toFixed(1) + '"' +
           ' fill="none" stroke="#ff4d5a" stroke-width="1.3" stroke-opacity="0.45"' +
-          ' stroke-dasharray="3 4" marker-end="url(#arw-red)"/>');
+          ' stroke-dasharray="3 4"/>');
       });
     }
 
@@ -1401,7 +1407,10 @@
   }
 
   /* the confidence on a recorded link, said as likely / possible / unlikely */
-  function trustToLabel(trust) { return trust === 'sure' ? 'sure' : trust === 'guess' ? 'unlikely' : 'likely'; }
+  function trustToLabel(trust) {
+    return trust === 'sure' ? 'sure' : trust === 'unlikely' ? 'unlikely' : trust === 'impossible' ? 'impossible'
+      : trust === 'guess' ? 'unlikely' : 'likely';
+  }
   function sourceNote(src) { return (!src || src === 'me') ? 'from the game itself' : 'told by ' + pname(src); }
 
   /* his own four-state verdict on a name, saved with the board so it syncs like everything else */
@@ -1853,7 +1862,7 @@
         if (cyc) {
           var edge = state.hunts.filter(function (h) { return h.id === cyc.getAttribute('data-hunt-trust'); })[0];
           if (edge) {
-            var order = ['sure', 'likely', 'guess'];
+            var order = ['sure', 'likely', 'unlikely', 'impossible'];
             var i = order.indexOf(edge.trust || 'likely');
             edge.trust = order[(i + 1) % 3];
             save(); renderThinking();
